@@ -39,8 +39,9 @@ npm run build
    - Creates private storage buckets `client-assets` and `order-deliverables`.
    - Applies least-privilege explicit API grants, strict RLS policies, and triggers enforcing server-side pricing, role protection, and the 1-revision limit per order.
 2. Then run the incremental migration `supabase/migrations/20261215000002_producer_earnings_and_analytics.sql` (preserves all existing users, orders, and records):
-   - Adds `country` and `last_active_at` to `profiles`, `order_source` (`client` | `gino_personal`) to `orders`, and `'refunded'` support on `orders.payment_status`.
-   - Enforces permanent role-based partner access (`is_authorized_partner()`), transparent customer analytics across both partners, authorized-only completion earnings, the 8-video/month Gino personal discount cap, partial payout confirmation (`confirm_producer_payout`), and authenticated activity tracking (`touch_user_activity`).
+   - Adds the fourth role `'worker'` while exclusively reserving `'producer'` for verified `aisiteflow@gmail.com`.
+   - Adds `country` and `last_active_at` to `profiles`, `order_source` (`client` | `gino_personal`) and `assigned_worker_id` to `orders`, and `'refunded'` support on `orders.payment_status`.
+   - Enforces permanent role-based partner access (`is_authorized_partner()`), strict worker isolation via sanitized RPCs (`get_worker_orders`, `get_worker_order`, `worker_update_order_status`, `worker_submit_deliverable`) & storage RLS, authorized-only completion earnings, the 8-video/month Gino personal discount cap, partial payout confirmation (`confirm_producer_payout`), and authenticated activity tracking (`touch_user_activity`).
 2. In **Authentication → URL Configuration**, add your site URL and redirect URLs:
    - `http://localhost:3000/auth/callback`
    - `https://santarossa-studios.vercel.app/auth/callback`
@@ -57,6 +58,7 @@ npm run build
 - **Staff Login Portal (Shortcut `Ctrl+Shift+L`):** `/studio`
 - **Admin Dashboard (Gino):** `/admin`, `/admin/orders`, `/admin/clients`, `/admin/revisions`, `/admin/revenue`
 - **Producer Dashboard (Waqas):** `/producer` (Overview), `/producer/orders`, `/producer/orders/[id]`, `/producer/completed`, `/producer/earnings`, `/producer/analytics`
+- **Production Worker Portal:** `/worker` (Assigned Orders), `/worker/orders/[id]`, `/worker/completed` (Completed Orders)
 
 ---
 

@@ -20,6 +20,7 @@ import {
   type OrderStatus,
   type PaymentStatus,
   type ProfileRow,
+  type WorkerOptionRow,
 } from "@/types/database";
 
 export default function AdminOrdersPage() {
@@ -28,6 +29,7 @@ export default function AdminOrdersPage() {
 
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [producers, setProducers] = useState<ProfileRow[]>([]);
+  const [workers, setWorkers] = useState<WorkerOptionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
@@ -35,16 +37,18 @@ export default function AdminOrdersPage() {
 
   const loadOrders = useCallback(async () => {
     const supabase = createClient();
-    const [{ data: ordData }, { data: prodData }] = await Promise.all([
+    const [{ data: ordData }, { data: prodData }, workerRes] = await Promise.all([
       supabase.from("orders").select("*").order("created_at", { ascending: false }),
       supabase
         .from("profiles")
         .select("*")
         .in("role", ["producer", "admin"])
         .order("full_name", { ascending: true }),
+      supabase.rpc("list_workers"),
     ]);
     setOrders((ordData as OrderRow[]) || []);
     setProducers((prodData as ProfileRow[]) || []);
+    setWorkers((workerRes.data as WorkerOptionRow[]) || []);
     setLoading(false);
   }, []);
 
@@ -239,6 +243,41 @@ export default function AdminOrdersPage() {
                   {producers.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.full_name || p.email} ({p.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-zinc-500">
+                  Assign Worker
+                </label>
+                <select
+                  aria-label="Assign worker"
+                  value={activeOrder.assigned_worker_id || ""}
+                  onChange={async (e) => {
+                    const workerId = e.target.value || null;
+                    const supabase = createClient();
+                    const { error } = await supabase.rpc("assign_order_worker", {
+                      p_order_id: activeOrder.id,
+                      p_worker_id: workerId,
+                    });
+                    if (error) {
+                      pushToast({ title: error.message, variant: "warning" });
+                      return;
+                    }
+                    pushToast({
+                      title: workerId ? "Worker assigned" : "Worker unassigned",
+                      variant: "success",
+                    });
+                    await loadOrders();
+                  }}
+                  className="mt-1 w-full rounded-lg border border-black/15 bg-white px-2.5 py-2 text-xs font-medium text-[#111214]"
+                >
+                  <option value="">Unassigned</option>
+                  {workers.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.full_name || w.email}
                     </option>
                   ))}
                 </select>

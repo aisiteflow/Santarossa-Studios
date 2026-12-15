@@ -8,6 +8,8 @@ export function roleHomePath(role: UserRole): string {
       return "/admin";
     case "producer":
       return "/producer";
+    case "worker":
+      return "/worker";
     default:
       return "/dashboard";
   }

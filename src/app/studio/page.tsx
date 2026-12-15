@@ -44,7 +44,7 @@ function StaffLoginInner() {
         .maybeSingle();
 
       const role = profile?.role;
-      if (role !== "admin" && role !== "producer") {
+      if (role !== "admin" && role !== "producer" && role !== "worker") {
         await supabase.auth.signOut();
         setError(
           "This portal is restricted to authorized Santarossa Studios staff. Please sign in through the client portal."
@@ -54,8 +54,10 @@ function StaffLoginInner() {
 
       if (role === "admin") {
         router.push(nextPath?.startsWith("/admin") ? nextPath : "/admin");
-      } else {
+      } else if (role === "producer") {
         router.push(nextPath?.startsWith("/producer") ? nextPath : "/producer");
+      } else {
+        router.push(nextPath?.startsWith("/worker") ? nextPath : "/worker");
       }
       router.refresh();
     } catch {
@@ -103,7 +105,7 @@ function StaffLoginInner() {
         Studio Staff Sign In
       </h1>
       <p className="mt-1.5 text-xs leading-relaxed text-[#A1A5AC]">
-        Authorized access for Admin and Producer accounts. Access roles are enforced server-side.
+        Authorized access for Admin, Producer, and Worker accounts. Access roles are enforced server-side.
       </p>
 
       {error && (

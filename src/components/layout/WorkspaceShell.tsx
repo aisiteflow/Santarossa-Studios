@@ -55,12 +55,17 @@ const NAV_BY_ROLE: Record<UserRole, NavItem[]> = {
     { label: "My Earnings", href: "/producer/earnings", icon: BarChart3 },
     { label: "Client Analytics", href: "/producer/analytics", icon: Users },
   ],
+  worker: [
+    { label: "Assigned Orders", href: "/worker", icon: Clapperboard, matchExact: true },
+    { label: "Completed Orders", href: "/worker/completed", icon: CheckCircle2 },
+  ],
 };
 
 const ROLE_META: Record<UserRole, { badge: string; darkCanvas: boolean }> = {
   client: { badge: "Client Workspace", darkCanvas: false },
   admin: { badge: "Admin · Gino", darkCanvas: false },
   producer: { badge: "Producer · Waqas", darkCanvas: true },
+  worker: { badge: "Production Worker", darkCanvas: true },
 };
 
 export function WorkspaceShell({

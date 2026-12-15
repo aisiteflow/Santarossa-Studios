@@ -28,6 +28,7 @@ import {
   type OrderRevisionRow,
   type OrderRow,
   type OrderStatus,
+  type WorkerOptionRow,
 } from "@/types/database";
 
 export default function ProducerOrderDetailPage() {
@@ -39,6 +40,7 @@ export default function ProducerOrderDetailPage() {
   const [assets, setAssets] = useState<OrderAssetRow[]>([]);
   const [deliverables, setDeliverables] = useState<OrderDeliverableRow[]>([]);
   const [revision, setRevision] = useState<OrderRevisionRow | null>(null);
+  const [workers, setWorkers] = useState<WorkerOptionRow[]>([]);
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
 
@@ -54,7 +56,7 @@ export default function ProducerOrderDetailPage() {
 
   const loadBundle = useCallback(async () => {
     const supabase = createClient();
-    const [{ data: ord }, { data: ast }, { data: deliv }, { data: rev }] =
+    const [{ data: ord }, { data: ast }, { data: deliv }, { data: rev }, workerRes] =
       await Promise.all([
         supabase.from("orders").select("*").eq("id", params.id).maybeSingle(),
         supabase
@@ -72,6 +74,7 @@ export default function ProducerOrderDetailPage() {
           .select("*")
           .eq("order_id", params.id)
           .maybeSingle(),
+        supabase.rpc("list_workers"),
       ]);
 
     const delivRows = (deliv as OrderDeliverableRow[]) || [];
@@ -79,6 +82,7 @@ export default function ProducerOrderDetailPage() {
     setAssets((ast as OrderAssetRow[]) || []);
     setDeliverables(delivRows);
     setRevision((rev as OrderRevisionRow) || null);
+    setWorkers((workerRes.data as WorkerOptionRow[]) || []);
 
     const urlMap: Record<string, string> = {};
     for (const d of delivRows) {
@@ -117,6 +121,25 @@ export default function ProducerOrderDetailPage() {
     });
 
     pushToast({ title: `Status updated to ${ORDER_STATUS_LABELS[nextStatus]}`, variant: "success" });
+    await loadBundle();
+  };
+
+  const handleAssignWorker = async (workerId: string) => {
+    if (!order) return;
+    const nextWorkerId = workerId || null;
+    const supabase = createClient();
+    const { error } = await supabase.rpc("assign_order_worker", {
+      p_order_id: order.id,
+      p_worker_id: nextWorkerId,
+    });
+    if (error) {
+      pushToast({ title: error.message, variant: "warning" });
+      return;
+    }
+    pushToast({
+      title: nextWorkerId ? "Worker assigned to order" : "Worker unassigned",
+      variant: "success",
+    });
     await loadBundle();
   };
 
@@ -290,6 +313,19 @@ export default function ProducerOrderDetailPage() {
 
           <div className="flex flex-wrap items-center gap-3">
             <OrderStatusBadge status={order.status} theme="dark" />
+            <select
+              aria-label="Assign worker"
+              value={order.assigned_worker_id || ""}
+              onChange={(e) => void handleAssignWorker(e.target.value)}
+              className="h-9 rounded-full border border-white/15 bg-[#111317] px-3.5 text-xs font-medium text-[#F7F7F5]"
+            >
+              <option value="">No Worker Assigned</option>
+              {workers.map((w) => (
+                <option key={w.id} value={w.id}>
+                  Worker: {w.full_name || w.email}
+                </option>
+              ))}
+            </select>
             <select
               aria-label="Update order status"
               value={order.status}

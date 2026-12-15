@@ -5,6 +5,7 @@ import { getSupabaseEnv } from "@/lib/supabase/env";
 function defaultRouteForRole(role: string | null | undefined): string {
   if (role === "admin") return "/admin";
   if (role === "producer") return "/producer";
+  if (role === "worker") return "/worker";
   return "/dashboard";
 }
 
@@ -37,6 +38,7 @@ export async function proxy(request: NextRequest) {
   const isClientDashboard = pathname.startsWith("/dashboard");
   const isAdminArea = pathname.startsWith("/admin");
   const isProducerArea = pathname.startsWith("/producer");
+  const isWorkerArea = pathname.startsWith("/worker");
   const isStaffLogin = pathname === "/studio";
   const isClientAuth = pathname === "/login" || pathname === "/signup";
 
@@ -47,7 +49,7 @@ export async function proxy(request: NextRequest) {
       loginUrl.searchParams.set("next", pathname);
       return NextResponse.redirect(loginUrl);
     }
-    if (isAdminArea || isProducerArea) {
+    if (isAdminArea || isProducerArea || isWorkerArea) {
       const studioUrl = request.nextUrl.clone();
       studioUrl.pathname = "/studio";
       studioUrl.searchParams.set("next", pathname);
@@ -81,8 +83,22 @@ export async function proxy(request: NextRequest) {
     );
   }
 
+  if (
+    isWorkerArea &&
+    role !== "worker" &&
+    role !== "producer" &&
+    role !== "admin"
+  ) {
+    return NextResponse.redirect(
+      new URL(defaultRouteForRole(role), request.url)
+    );
+  }
+
   // Redirect already-signed-in staff away from /studio login
-  if (isStaffLogin && (role === "admin" || role === "producer")) {
+  if (
+    isStaffLogin &&
+    (role === "admin" || role === "producer" || role === "worker")
+  ) {
     return NextResponse.redirect(
       new URL(defaultRouteForRole(role), request.url)
     );

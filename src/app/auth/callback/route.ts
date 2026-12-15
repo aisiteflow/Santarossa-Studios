@@ -64,7 +64,12 @@ export async function GET(request: NextRequest) {
   const role = (profile?.role as UserRole | undefined) || "client";
 
   // If login started from /studio, require staff role
-  if (portal === "staff" && role !== "admin" && role !== "producer") {
+  if (
+    portal === "staff" &&
+    role !== "admin" &&
+    role !== "producer" &&
+    role !== "worker"
+  ) {
     await supabase.auth.signOut();
     return NextResponse.redirect(
       `${origin}/studio?error=${encodeURIComponent("This portal is restricted to authorized Santarossa Studios staff.")}`
@@ -77,6 +82,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(`${origin}${fallback}`);
     }
     if (next.startsWith("/producer") && role !== "producer" && role !== "admin") {
+      return NextResponse.redirect(`${origin}${fallback}`);
+    }
+    if (
+      next.startsWith("/worker") &&
+      role !== "worker" &&
+      role !== "producer" &&
+      role !== "admin"
+    ) {
       return NextResponse.redirect(`${origin}${fallback}`);
     }
     return NextResponse.redirect(`${origin}${next}`);

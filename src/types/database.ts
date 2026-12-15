@@ -1,4 +1,4 @@
-export type UserRole = "client" | "admin" | "producer";
+export type UserRole = "client" | "admin" | "producer" | "worker";
 
 export type CustomerTier = "registered" | "paid" | "monthly";
 
@@ -49,6 +49,7 @@ export interface OrderRow {
   order_number: string;
   client_id: string;
   assigned_producer_id: string | null;
+  assigned_worker_id?: string | null;
   project_name: string;
   business_name: string;
   category: string;
@@ -222,6 +223,48 @@ export const PRODUCER_FALLBACK_RATES: Record<OrderSource, Record<number, number>
   client: { 30: 43, 45: 57, 60: 69 },
   gino_personal: { 30: 33, 45: 42, 60: 59 },
 };
+
+export interface WorkerOrderRow {
+  id: string;
+  order_number: string;
+  project_name: string;
+  business_name: string;
+  category: string;
+  duration_seconds: number;
+  format: string;
+  request_additional_formats: boolean;
+  language: string;
+  idea_description: string;
+  no_script_need_creation: boolean;
+  storyline_or_script: string;
+  creative_style: string;
+  music_option: string;
+  voiceover_option: string;
+  call_to_action: string;
+  special_instructions: string;
+  reference_link: string;
+  status: OrderStatus;
+  revisions_used: number;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface WorkerRevisionRow {
+  id: string;
+  order_id: string;
+  feedback: string;
+  timestamp_code: string;
+  status: RevisionStatus;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface WorkerOptionRow {
+  id: string;
+  full_name: string;
+  email: string;
+}
 
 export const REVISION_STATUS_LABELS: Record<RevisionStatus, string> = {
   open: "Open",
