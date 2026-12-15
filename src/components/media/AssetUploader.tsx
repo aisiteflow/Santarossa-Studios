@@ -2,163 +2,109 @@
 
 import React, { useRef, useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   FileAudio,
   FileImage,
   FileVideo,
   FolderOpen,
   Link2,
-  RefreshCw,
   Trash2,
   UploadCloud,
 } from "lucide-react";
-import {
-  formatFileSize,
-  getSessionFileUrl,
-  registerSessionFile,
-  revokeSessionFile,
-} from "@/services/storage.service";
-import type { AssetCategory, ProjectAsset } from "@/types/platform";
+import { formatFileSize } from "@/lib/format";
 
-const CATEGORIES: { id: AssetCategory; label: string; hint: string }[] = [
+export type StagedAssetCategory =
+  | "photos"
+  | "videos"
+  | "logo"
+  | "voice"
+  | "reference";
+
+export interface StagedUploadFile {
+  id: string;
+  category: StagedAssetCategory;
+  file: File;
+  previewUrl?: string;
+}
+
+const CATEGORIES: { id: StagedAssetCategory; label: string; hint: string }[] = [
   { id: "photos", label: "Photos", hint: "Product, property, or team photos" },
   { id: "videos", label: "Videos", hint: "Raw clips or B-roll footage" },
   { id: "logo", label: "Business Logo", hint: "PNG or crisp brand mark" },
   { id: "voice", label: "Voice Recording", hint: "Voice memo or narration" },
-  { id: "reference", label: "Reference Material", hint: "Moodboards or visual inspiration" },
+  { id: "reference", label: "Reference Material", hint: "Moodboards or inspiration" },
 ];
 
 const ACCEPTED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".mp3", ".wav"];
+const MAX_FILE_BYTES = 100 * 1024 * 1024; // 100 MB per file
 
 interface AssetUploaderProps {
-  assets: ProjectAsset[];
+  files: StagedUploadFile[];
   referenceLink: string;
-  onChangeAssets: (next: ProjectAsset[]) => void;
+  onChangeFiles: (next: StagedUploadFile[]) => void;
   onChangeReferenceLink: (next: string) => void;
 }
 
 export function AssetUploader({
-  assets,
+  files,
   referenceLink,
-  onChangeAssets,
+  onChangeFiles,
   onChangeReferenceLink,
 }: AssetUploaderProps) {
-  const [activeCategory, setActiveCategory] = useState<AssetCategory>("photos");
+  const [activeCategory, setActiveCategory] = useState<StagedAssetCategory>("photos");
   const [dragActive, setDragActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleFiles = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setErrorMsg(null);
 
-    const validFiles: File[] = [];
+    const added: StagedUploadFile[] = [];
     const rejected: string[] = [];
 
     Array.from(fileList).forEach((file) => {
       const lower = file.name.toLowerCase();
-      const ok = ACCEPTED_EXTENSIONS.some((ext) => lower.endsWith(ext));
-      if (ok) {
-        validFiles.push(file);
-      } else {
+      const validExt = ACCEPTED_EXTENSIONS.some((ext) => lower.endsWith(ext));
+      if (!validExt || file.size > MAX_FILE_BYTES) {
         rejected.push(file.name);
+        return;
       }
+      const previewUrl =
+        file.type.startsWith("image/") ||
+        file.type.startsWith("video/") ||
+        file.type.startsWith("audio/")
+          ? URL.createObjectURL(file)
+          : undefined;
+      added.push({
+        id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        category: activeCategory,
+        file,
+        previewUrl,
+      });
     });
 
     if (rejected.length > 0) {
       setErrorMsg(
-        `Unsupported file format (${rejected.join(", ")}). Accepted: JPG, PNG, WEBP, MP4, MOV, MP3, WAV.`
+        `Skipped unsupported or >100MB files (${rejected.join(", ")}). Accepted: JPG, PNG, WEBP, MP4, MOV, MP3, WAV.`
       );
     }
 
-    if (validFiles.length === 0) return;
-
-    if (replaceTargetId) {
-      const replaceId = replaceTargetId;
-      setReplaceTargetId(null);
-      const replacement = validFiles[0];
-      const sessionKey = registerSessionFile(replacement);
-
-      onChangeAssets(
-        assets.map((item) => {
-          if (item.id !== replaceId) return item;
-          revokeSessionFile(item.sessionKey);
-          return {
-            ...item,
-            name: replacement.name,
-            sizeBytes: replacement.size,
-            mimeType: replacement.type || "application/octet-stream",
-            sessionKey,
-            staticPreviewUrl: undefined,
-            isDemoSample: false,
-            addedAt: new Date().toISOString(),
-          };
-        })
-      );
-      return;
+    if (added.length > 0) {
+      onChangeFiles([...files, ...added]);
     }
-
-    const baseIndex = assets.filter((a) => a.category === activeCategory).length;
-    const added: ProjectAsset[] = validFiles.map((file, idx) => ({
-      id: `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      category: activeCategory,
-      name: file.name,
-      sizeBytes: file.size,
-      mimeType: file.type || "application/octet-stream",
-      orderIndex: baseIndex + idx,
-      sessionKey: registerSessionFile(file),
-      addedAt: new Date().toISOString(),
-    }));
-
-    onChangeAssets([...assets, ...added]);
   };
 
-  const removeAsset = (id: string) => {
-    const found = assets.find((a) => a.id === id);
-    if (found) revokeSessionFile(found.sessionKey);
-    onChangeAssets(assets.filter((a) => a.id !== id));
+  const removeFile = (id: string) => {
+    const found = files.find((f) => f.id === id);
+    if (found?.previewUrl) URL.revokeObjectURL(found.previewUrl);
+    onChangeFiles(files.filter((f) => f.id !== id));
   };
-
-  const movePhoto = (id: string, direction: -1 | 1) => {
-    const photos = assets
-      .filter((a) => a.category === "photos")
-      .sort((a, b) => a.orderIndex - b.orderIndex);
-    const idx = photos.findIndex((p) => p.id === id);
-    const swapIdx = idx + direction;
-    if (idx < 0 || swapIdx < 0 || swapIdx >= photos.length) return;
-
-    const reordered = [...photos];
-    const [moved] = reordered.splice(idx, 1);
-    reordered.splice(swapIdx, 0, moved);
-    const indexMap = new Map(reordered.map((p, i) => [p.id, i]));
-
-    onChangeAssets(
-      assets.map((a) =>
-        a.category === "photos" ? { ...a, orderIndex: indexMap.get(a.id) ?? a.orderIndex } : a
-      )
-    );
-  };
-
-  const sortedAssets = [...assets].sort((a, b) => {
-    if (a.category === "photos" && b.category === "photos") {
-      return a.orderIndex - b.orderIndex;
-    }
-    return a.addedAt.localeCompare(b.addedAt);
-  });
 
   return (
     <div className="space-y-6">
-      {/* Honest Demo Local Preview Notice */}
-      <div className="rounded-xl border border-amber-300/60 bg-amber-50/80 px-4 py-3 text-xs text-amber-950">
-        <strong>Local demo preview only:</strong> Files you select here stay in your browser session for instant preview and are <strong>not uploaded to a remote server</strong> until cloud storage is connected.
-      </div>
-
-      {/* Category Tabs */}
       <div className="flex flex-wrap gap-2">
         {CATEGORIES.map((cat) => {
-          const count = assets.filter((a) => a.category === cat.id).length;
+          const count = files.filter((f) => f.category === cat.id).length;
           const active = activeCategory === cat.id;
           return (
             <button
@@ -186,7 +132,6 @@ export function AssetUploader({
         })}
       </div>
 
-      {/* Dropzone */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -211,13 +156,13 @@ export function AssetUploader({
           Drop {CATEGORIES.find((c) => c.id === activeCategory)?.label.toLowerCase()} here, or browse
         </p>
         <p className="mt-1 text-xs text-zinc-500">
-          {CATEGORIES.find((c) => c.id === activeCategory)?.hint} · JPG, PNG, WEBP, MP4, MOV, MP3, WAV
+          {CATEGORIES.find((c) => c.id === activeCategory)?.hint} · Max 100 MB per file
         </p>
 
         <input
           ref={fileInputRef}
           type="file"
-          multiple={!replaceTargetId}
+          multiple
           accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.mp3,.wav"
           onChange={(e) => {
             handleFiles(e.target.files);
@@ -228,10 +173,7 @@ export function AssetUploader({
 
         <button
           type="button"
-          onClick={() => {
-            setReplaceTargetId(null);
-            fileInputRef.current?.click();
-          }}
+          onClick={() => fileInputRef.current?.click()}
           className="mt-4 inline-flex items-center gap-2 rounded-full border border-black/15 bg-[#F7F7F5] px-4 py-2 text-xs font-medium text-[#111214] hover:bg-zinc-200/70 cursor-pointer"
         >
           <FolderOpen className="h-3.5 w-3.5" />
@@ -245,120 +187,64 @@ export function AssetUploader({
         </p>
       )}
 
-      {/* Selected Files List */}
-      {sortedAssets.length > 0 && (
+      {files.length > 0 && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-              Selected Locally ({sortedAssets.length})
-            </h3>
-            <span className="text-[11px] text-zinc-500">
-              Use arrows to reorder photos
-            </span>
-          </div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            Ready to Upload ({files.length})
+          </h3>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {sortedAssets.map((asset) => {
-              const previewUrl =
-                getSessionFileUrl(asset.sessionKey) || asset.staticPreviewUrl;
-              const isImage = asset.mimeType.startsWith("image/");
-              const isVideo = asset.mimeType.startsWith("video/");
-              const isAudio = asset.mimeType.startsWith("audio/");
-              const photoItems = sortedAssets.filter((a) => a.category === "photos");
-              const photoIdx = photoItems.findIndex((p) => p.id === asset.id);
+            {files.map((item) => {
+              const isImage = item.file.type.startsWith("image/");
+              const isVideo = item.file.type.startsWith("video/");
+              const isAudio = item.file.type.startsWith("audio/");
 
               return (
                 <div
-                  key={asset.id}
+                  key={item.id}
                   className="flex items-center gap-3 rounded-xl border border-black/10 bg-white p-3"
                 >
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-100 text-zinc-500">
-                    {isImage && previewUrl ? (
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-100 text-zinc-500">
+                    {isImage && item.previewUrl ? (
                       <img
-                        src={previewUrl}
-                        alt={asset.name}
+                        src={item.previewUrl}
+                        alt={item.file.name}
                         className="h-full w-full object-cover"
                       />
-                    ) : isVideo && previewUrl ? (
+                    ) : isVideo && item.previewUrl ? (
                       <video
-                        src={previewUrl}
+                        src={item.previewUrl}
                         muted
                         playsInline
                         className="h-full w-full object-cover"
                       />
                     ) : isAudio ? (
-                      <FileAudio className="h-6 w-6" />
+                      <FileAudio className="h-5 w-5" />
                     ) : isVideo ? (
-                      <FileVideo className="h-6 w-6" />
+                      <FileVideo className="h-5 w-5" />
                     ) : (
-                      <FileImage className="h-6 w-6" />
+                      <FileImage className="h-5 w-5" />
                     )}
                   </div>
 
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold text-[#111214]">
-                      {asset.name}
+                      {item.file.name}
                     </p>
                     <p className="mt-0.5 text-[11px] text-zinc-500">
-                      {CATEGORIES.find((c) => c.id === asset.category)?.label} ·{" "}
-                      {formatFileSize(asset.sizeBytes)}
+                      {CATEGORIES.find((c) => c.id === item.category)?.label} ·{" "}
+                      {formatFileSize(item.file.size)}
                     </p>
-                    <p className="mt-0.5 text-[10px] font-medium text-amber-700">
-                      Selected locally (session preview)
-                    </p>
-
-                    {isAudio && previewUrl && (
-                      <audio controls src={previewUrl} className="mt-2 h-7 w-full" />
-                    )}
                   </div>
 
-                  <div className="flex flex-col items-end gap-1">
-                    {asset.category === "photos" && photoItems.length > 1 && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={photoIdx === 0}
-                          onClick={() => movePhoto(asset.id, -1)}
-                          aria-label="Move photo up"
-                          className="rounded p-1 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={photoIdx === photoItems.length - 1}
-                          onClick={() => movePhoto(asset.id, 1)}
-                          aria-label="Move photo down"
-                          className="rounded p-1 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReplaceTargetId(asset.id);
-                          setTimeout(() => fileInputRef.current?.click(), 0);
-                        }}
-                        title="Replace file"
-                        aria-label={`Replace ${asset.name}`}
-                        className="rounded p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 cursor-pointer"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeAsset(asset.id)}
-                        title="Remove file"
-                        aria-label={`Remove ${asset.name}`}
-                        className="rounded p-1.5 text-zinc-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeFile(item.id)}
+                    aria-label={`Remove ${item.file.name}`}
+                    className="rounded p-1.5 text-zinc-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               );
             })}
@@ -366,7 +252,6 @@ export function AssetUploader({
         </div>
       )}
 
-      {/* Optional Reference Link */}
       <div className="rounded-xl border border-black/10 bg-white p-4">
         <label
           htmlFor="reference-link"
@@ -380,7 +265,7 @@ export function AssetUploader({
           type="url"
           value={referenceLink}
           onChange={(e) => onChangeReferenceLink(e.target.value)}
-          placeholder="Instagram, YouTube, or Google Drive link"
+          placeholder="https://drive.google.com/... or social link"
           className="mt-2 w-full rounded-lg border border-black/10 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214] placeholder:text-zinc-400 focus:border-[#111214] focus:outline-none"
         />
       </div>

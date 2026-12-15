@@ -1,15 +1,23 @@
 import type { Metadata } from "next";
 import React from "react";
+import { requireRole } from "@/lib/supabase/auth-server";
+import { WorkspaceProfileProvider } from "@/context/ProfileContext";
 
 export const metadata: Metadata = {
-  title: "Owner Admin",
+  title: "Admin Workspace · Gino",
   robots: { index: false, follow: false },
 };
 
-export default function AdminLayout({
+export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  const { profile } = await requireRole(["admin"], "/studio");
+
+  return (
+    <WorkspaceProfileProvider profile={profile}>
+      {children}
+    </WorkspaceProfileProvider>
+  );
 }

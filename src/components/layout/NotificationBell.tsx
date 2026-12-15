@@ -1,36 +1,83 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, CheckCheck } from "lucide-react";
-import { useDemoStore } from "@/context/DemoStoreContext";
-import type { DemoRole } from "@/types/platform";
+import { createClient } from "@/lib/supabase/client";
+import type { NotificationRow, UserRole } from "@/types/database";
 
 export function NotificationBell({
+  userId,
   role,
   theme = "light",
 }: {
-  role: DemoRole;
+  userId: string;
+  role: UserRole;
   theme?: "light" | "dark";
 }) {
   const router = useRouter();
-  const { notifications, markNotificationRead, markAllNotificationsRead } = useDemoStore();
   const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<NotificationRow[]>([]);
 
-  const audience = role === "production" ? "production" : "client";
-  const items = useMemo(() => {
-    if (role === "owner") return notifications.slice(0, 8);
-    return notifications.filter((n) => n.audience === audience).slice(0, 8);
-  }, [notifications, role, audience]);
+  const loadNotifications = useCallback(async () => {
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("notifications")
+      .select("*")
+      .eq("recipient_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (data) setItems(data as NotificationRow[]);
+  }, [userId]);
+
+  useEffect(() => {
+    Promise.resolve().then(() => loadNotifications());
+  }, [loadNotifications]);
 
   const unreadCount = items.filter((i) => !i.read).length;
   const isDark = theme === "dark";
+
+  const markAllRead = async () => {
+    const supabase = createClient();
+    await supabase
+      .from("notifications")
+      .update({ read: true })
+      .eq("recipient_id", userId)
+      .eq("read", false);
+    setItems((prev) => prev.map((n) => ({ ...n, read: true })));
+  };
+
+  const handleOpenItem = async (item: NotificationRow) => {
+    if (!item.read) {
+      const supabase = createClient();
+      await supabase
+        .from("notifications")
+        .update({ read: true })
+        .eq("id", item.id);
+      setItems((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, read: true } : n))
+      );
+    }
+    setOpen(false);
+    if (item.order_id) {
+      const dest =
+        role === "producer"
+          ? `/producer/orders/${item.order_id}`
+          : role === "admin"
+          ? `/admin/orders`
+          : `/dashboard/projects/${item.order_id}`;
+      router.push(dest);
+    }
+  };
 
   return (
     <div className="relative">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setOpen((v) => !v);
+          loadNotifications();
+        }}
         aria-label="Open notifications"
         className={`relative inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors cursor-pointer ${
           isDark
@@ -62,14 +109,12 @@ export function NotificationBell({
               }`}
             >
               <span className="text-xs font-semibold uppercase tracking-wider">
-                Demo Notifications
+                Notifications
               </span>
               {unreadCount > 0 && (
                 <button
                   type="button"
-                  onClick={() =>
-                    markAllNotificationsRead(role === "owner" ? undefined : audience)
-                  }
+                  onClick={markAllRead}
                   className="inline-flex items-center gap-1 text-xs text-[#D6B98C] hover:underline cursor-pointer"
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
@@ -92,17 +137,7 @@ export function NotificationBell({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => {
-                      markNotificationRead(item.id);
-                      setOpen(false);
-                      const dest =
-                        role === "production"
-                          ? `/studio/orders/${item.projectId}`
-                          : role === "owner"
-                          ? `/admin/orders`
-                          : `/dashboard/projects/${item.projectId}`;
-                      router.push(dest);
-                    }}
+                    onClick={() => handleOpenItem(item)}
                     className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors cursor-pointer ${
                       isDark
                         ? "hover:bg-white/[0.04] border-white/5"
@@ -116,13 +151,15 @@ export function NotificationBell({
                     />
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold leading-snug">{item.title}</p>
-                      <p
-                        className={`mt-0.5 text-xs leading-relaxed ${
-                          isDark ? "text-[#A1A5AC]" : "text-zinc-600"
-                        }`}
-                      >
-                        {item.body}
-                      </p>
+                      {item.body && (
+                        <p
+                          className={`mt-0.5 text-xs leading-relaxed ${
+                            isDark ? "text-[#A1A5AC]" : "text-zinc-600"
+                          }`}
+                        >
+                          {item.body}
+                        </p>
+                      )}
                     </div>
                   </button>
                 ))

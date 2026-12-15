@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Instrument_Serif, Manrope } from "next/font/google";
 import { BRAND_CONFIG } from "@/config/brand";
-import { DemoStoreProvider } from "@/context/DemoStoreContext";
+import { ToastProvider } from "@/context/ToastContext";
+import { StaffShortcutListener } from "@/components/layout/StaffShortcutListener";
 import { ToastContainer } from "@/components/ui/ToastContainer";
 import "./globals.css";
 
@@ -64,10 +65,11 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${manrope.variable} ${instrumentSerif.variable}`}>
       <body className="min-h-screen bg-[#090A0C] text-[#F7F7F5] antialiased">
-        <DemoStoreProvider>
+        <ToastProvider>
+          <StaffShortcutListener />
           {children}
           <ToastContainer />
-        </DemoStoreProvider>
+        </ToastProvider>
       </body>
     </html>
   );

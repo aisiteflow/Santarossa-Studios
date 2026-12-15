@@ -8,19 +8,36 @@ import { Menu, X } from "lucide-react";
 import { BRAND_CONFIG } from "@/config/brand";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { Button } from "@/components/ui/Button";
+import { createClient } from "@/lib/supabase/client";
 
 export function PublicHeader() {
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isSignedIn, setIsSignedIn] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => {
-      setScrolled(window.scrollY > 24);
-    };
+    const onScroll = () => setScrolled(window.scrollY > 24);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    const supabase = createClient();
+    let active = true;
+    supabase.auth.getUser().then(({ data }: { data: { user: unknown } }) => {
+      if (active) setIsSignedIn(Boolean(data.user));
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event: string, session: { user?: unknown } | null) => {
+      if (active) setIsSignedIn(Boolean(session?.user));
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -79,10 +96,10 @@ export function PublicHeader() {
 
           <div className="hidden items-center gap-3 md:flex">
             <Link
-              href="/login"
+              href={isSignedIn ? "/dashboard" : "/login"}
               className="rounded-full px-4 py-2 text-sm text-[#A1A5AC] transition-colors hover:text-[#F7F7F5]"
             >
-              Sign In
+              {isSignedIn ? "Dashboard" : "Sign In"}
             </Link>
             <Button href="/dashboard/new-project" variant="primary-light" size="sm">
               Start a Project
@@ -160,8 +177,13 @@ export function PublicHeader() {
               >
                 Start a Project
               </Button>
-              <Button href="/login" variant="secondary-dark" size="lg" fullWidth>
-                Sign In
+              <Button
+                href={isSignedIn ? "/dashboard" : "/login"}
+                variant="secondary-dark"
+                size="lg"
+                fullWidth
+              >
+                {isSignedIn ? "Dashboard" : "Sign In"}
               </Button>
             </div>
           </motion.div>

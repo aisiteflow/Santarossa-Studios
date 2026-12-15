@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
-import { useDemoStore } from "@/context/DemoStoreContext";
+import { DEFAULT_PRICING_PACKAGES } from "@/config/pricing";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/ui/MotionPrimitives";
 
@@ -14,7 +14,7 @@ export function PricingSection({
   heading?: string;
   subheading?: string;
 }) {
-  const { pricing } = useDemoStore();
+  const pricing = DEFAULT_PRICING_PACKAGES;
 
   return (
     <section

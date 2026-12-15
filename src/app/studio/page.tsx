@@ -1,142 +1,205 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ShieldCheck } from "lucide-react";
+import { BrandLogo } from "@/components/brand/BrandLogo";
+import { GoogleIcon } from "@/components/auth/GoogleIcon";
 import { Button } from "@/components/ui/Button";
-import { useDemoStore } from "@/context/DemoStoreContext";
+import { createClient } from "@/lib/supabase/client";
 
-export default function StudioOverviewPage() {
-  const { projects, updateProjectStatus } = useDemoStore();
+function StaffLoginInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = searchParams.get("next");
+  const initialError = searchParams.get("error");
 
-  const studioOrders = useMemo(
-    () => projects.filter((p) => p.status !== "Draft"),
-    [projects]
-  );
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [error, setError] = useState<string | null>(initialError);
 
-  const newOrders = studioOrders.filter(
-    (p) => p.status === "Submitted" || p.status === "Awaiting Payment"
-  );
-  const inProduction = studioOrders.filter((p) => p.status === "In Production");
-  const revisions = studioOrders.filter(
-    (p) => p.status === "Revision Requested"
-  );
-  const completed = studioOrders.filter((p) => p.status === "Completed");
+  const handleStaffSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const supabase = createClient();
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      if (signInError) {
+        setError(signInError.message);
+        return;
+      }
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", data.user.id)
+        .maybeSingle();
+
+      const role = profile?.role;
+      if (role !== "admin" && role !== "producer") {
+        await supabase.auth.signOut();
+        setError(
+          "This portal is restricted to authorized Santarossa Studios staff. Please sign in through the client portal."
+        );
+        return;
+      }
+
+      if (role === "admin") {
+        router.push(nextPath?.startsWith("/admin") ? nextPath : "/admin");
+      } else {
+        router.push(nextPath?.startsWith("/producer") ? nextPath : "/producer");
+      }
+      router.refresh();
+    } catch {
+      setError("Unable to authenticate staff account.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleStaffGoogle = async () => {
+    setError(null);
+    setGoogleLoading(true);
+    try {
+      const supabase = createClient();
+      const redirectTo = `${window.location.origin}/auth/callback?portal=staff${
+        nextPath ? `&next=${encodeURIComponent(nextPath)}` : ""
+      }`;
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo },
+      });
+      if (oauthError) {
+        setError(oauthError.message);
+        setGoogleLoading(false);
+      }
+    } catch {
+      setError("Could not start Google staff sign-in.");
+      setGoogleLoading(false);
+    }
+  };
 
   return (
-    <WorkspaceShell role="production" pageTitle="Production Studio Desk">
-      <div className="space-y-8">
-        {/* Queue KPI Cards */}
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {[
-            {
-              label: "New Orders",
-              count: newOrders.length,
-              href: "/studio/orders?status=Submitted",
-            },
-            {
-              label: "In Production",
-              count: inProduction.length,
-              href: "/studio/orders?status=In+Production",
-            },
-            {
-              label: "Revisions",
-              count: revisions.length,
-              href: "/studio/revisions",
-              accent: revisions.length > 0,
-            },
-            {
-              label: "Completed",
-              count: completed.length,
-              href: "/studio/completed",
-            },
-          ].map((card) => (
-            <Link
-              key={card.label}
-              href={card.href}
-              className={`rounded-2xl border p-5 transition-colors ${
-                card.accent
-                  ? "border-[#D6B98C]/45 bg-[#D6B98C]/10"
-                  : "border-white/10 bg-[#111317] hover:border-white/25"
-              }`}
-            >
-              <p className="text-xs font-medium uppercase tracking-wider text-[#A1A5AC]">
-                {card.label}
-              </p>
-              <div className="mt-2 flex items-baseline justify-between">
-                <span className="text-3xl font-semibold text-[#F7F7F5]">
-                  {card.count}
-                </span>
-                <ArrowRight className="h-4 w-4 text-[#A1A5AC]" />
-              </div>
-            </Link>
-          ))}
-        </div>
-
-        {/* Active Production Queue */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[#F7F7F5]">
-              Active Queue
-            </h2>
-            <Link
-              href="/studio/orders"
-              className="text-xs text-[#D6B98C] hover:underline"
-            >
-              View all orders →
-            </Link>
-          </div>
-
-          <div className="space-y-3">
-            {studioOrders
-              .filter((p) => p.status !== "Completed")
-              .map((ord) => (
-                <div
-                  key={ord.id}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-[#111317] p-5 sm:flex-row sm:items-center"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="text-xs font-mono text-[#D6B98C]">
-                        {ord.orderNumber}
-                      </span>
-                      <StatusBadge status={ord.status} theme="dark" />
-                    </div>
-                    <h3 className="mt-1.5 text-base font-semibold text-[#F7F7F5]">
-                      {ord.projectName} — {ord.businessName}
-                    </h3>
-                    <p className="mt-1 text-xs text-[#A1A5AC]">
-                      {ord.category} · {ord.durationSeconds}s · {ord.format} ·{" "}
-                      {ord.creativeStyle}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {ord.status === "Submitted" && (
-                      <Button
-                        type="button"
-                        variant="champagne"
-                        size="sm"
-                        onClick={() => updateProjectStatus(ord.id, "In Production")}
-                      >
-                        Start Production
-                      </Button>
-                    )}
-                    <Button
-                      href={`/studio/orders/${ord.id}`}
-                      variant="primary-light"
-                      size="sm"
-                    >
-                      Open Order Desk
-                    </Button>
-                  </div>
-                </div>
-              ))}
-          </div>
-        </div>
+    <div className="mx-auto w-full max-w-md rounded-2xl border border-white/10 bg-[#111317] p-7 shadow-2xl sm:p-9">
+      <div className="flex items-center justify-between">
+        <Link href="/">
+          <BrandLogo tone="light" variant="compact" />
+        </Link>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D6B98C]/35 bg-[#D6B98C]/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#D6B98C]">
+          <ShieldCheck className="h-3 w-3" />
+          Staff Portal
+        </span>
       </div>
-    </WorkspaceShell>
+
+      <h1 className="mt-7 text-2xl font-semibold tracking-tight text-[#F7F7F5]">
+        Studio Staff Sign In
+      </h1>
+      <p className="mt-1.5 text-xs leading-relaxed text-[#A1A5AC]">
+        Authorized access for Admin and Producer accounts. Access roles are enforced server-side.
+      </p>
+
+      {error && (
+        <div
+          role="alert"
+          className="mt-5 rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200"
+        >
+          {error}
+        </div>
+      )}
+
+      <div className="mt-6">
+        <button
+          type="button"
+          onClick={handleStaffGoogle}
+          disabled={googleLoading || loading}
+          className="flex h-11 w-full items-center justify-center gap-3 rounded-full border border-white/15 bg-[#090A0C] px-5 text-sm font-medium text-[#F7F7F5] transition-colors hover:border-white/30 hover:bg-[#17191D] disabled:opacity-50 cursor-pointer"
+        >
+          <GoogleIcon />
+          <span>{googleLoading ? "Connecting..." : "Continue with Google"}</span>
+        </button>
+      </div>
+
+      <div className="my-5 flex items-center gap-3">
+        <span className="h-px flex-1 bg-white/10" />
+        <span className="text-[11px] uppercase tracking-widest text-[#A1A5AC]">or</span>
+        <span className="h-px flex-1 bg-white/10" />
+      </div>
+
+      <form onSubmit={handleStaffSignIn} className="space-y-4">
+        <div>
+          <label htmlFor="staff-email" className="block text-xs font-medium text-[#A1A5AC]">
+            Staff email
+          </label>
+          <input
+            id="staff-email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@santarossastudios.com"
+            className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#090A0C] px-4 py-3 text-sm text-[#F7F7F5] placeholder:text-[#A1A5AC]/50 focus:border-[#D6B98C] focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between">
+            <label htmlFor="staff-pw" className="block text-xs font-medium text-[#A1A5AC]">
+              Password
+            </label>
+            <Link href="/forgot-password" className="text-xs text-[#D6B98C] hover:underline">
+              Forgot password?
+            </Link>
+          </div>
+          <input
+            id="staff-pw"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter password"
+            className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#090A0C] px-4 py-3 text-sm text-[#F7F7F5] placeholder:text-[#A1A5AC]/50 focus:border-[#D6B98C] focus:outline-none"
+          />
+        </div>
+
+        <Button
+          type="submit"
+          variant="primary-light"
+          size="lg"
+          fullWidth
+          disabled={loading || googleLoading}
+        >
+          {loading ? "Verifying..." : "Sign In to Studio"}
+        </Button>
+      </form>
+
+      <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4 text-xs text-[#A1A5AC]">
+        <Link href="/" className="hover:text-[#F7F7F5]">
+          ← Public Site
+        </Link>
+        <Link href="/login" className="hover:text-[#F7F7F5]">
+          Client Sign In
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+export default function StudioStaffLoginPage() {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-[#090A0C] px-4 py-12 text-[#F7F7F5]">
+      <Suspense fallback={<div className="h-96 w-full max-w-md animate-pulse rounded-2xl bg-[#111317]" />}>
+        <StaffLoginInner />
+      </Suspense>
+    </main>
   );
 }

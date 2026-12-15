@@ -19,7 +19,6 @@ export const BRAND_CONFIG = {
   contactEmailNote: "Configurable studio inbox placeholder",
   copyrightYear: 2026,
   features: {
-    demoMode: process.env.NEXT_PUBLIC_DEMO_MODE !== "false",
     freeOfferEnabled: false,
   },
   publicNav: [

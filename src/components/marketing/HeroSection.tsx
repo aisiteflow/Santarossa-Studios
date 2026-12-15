@@ -4,18 +4,17 @@ import React, { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Play, Volume2, VolumeX } from "lucide-react";
 import { HERO_SHOWREEL, PORTFOLIO_ITEMS, type PortfolioItem } from "@/config/media";
-import { useDemoStore } from "@/context/DemoStoreContext";
+import { DEFAULT_PRICING_PACKAGES } from "@/config/pricing";
 import { Button } from "@/components/ui/Button";
 import { VideoViewerModal } from "@/components/media/VideoViewerModal";
 
 export function HeroSection() {
-  const { pricing } = useDemoStore();
   const prefersReduced = useReducedMotion();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [muted, setMuted] = useState(true);
   const [viewerItem, setViewerItem] = useState<PortfolioItem | null>(null);
 
-  const startingPrice = Math.min(...pricing.map((p) => p.priceUsd));
+  const startingPrice = Math.min(...DEFAULT_PRICING_PACKAGES.map((p) => p.priceUsd));
 
   const leftTeaser = PORTFOLIO_ITEMS[0]; // Oceanview Villa
   const rightTeaser = PORTFOLIO_ITEMS[3]; // Saffron Grill

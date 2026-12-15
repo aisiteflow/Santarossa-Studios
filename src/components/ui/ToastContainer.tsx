@@ -2,11 +2,11 @@
 
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, Info, X } from "lucide-react";
-import { useDemoStore } from "@/context/DemoStoreContext";
+import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { useToast } from "@/context/ToastContext";
 
 export function ToastContainer() {
-  const { toasts, dismissToast } = useDemoStore();
+  const { toasts, dismissToast } = useToast();
 
   return (
     <div
@@ -25,6 +25,8 @@ export function ToastContainer() {
           >
             {toast.variant === "success" ? (
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#D6B98C]" />
+            ) : toast.variant === "warning" ? (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             ) : (
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#A1A5AC]" />
             )}
@@ -40,7 +42,7 @@ export function ToastContainer() {
               type="button"
               onClick={() => dismissToast(toast.id)}
               aria-label="Dismiss notification"
-              className="rounded-md p-1 text-[#A1A5AC] hover:bg-white/10 hover:text-white"
+              className="rounded-md p-1 text-[#A1A5AC] hover:bg-white/10 hover:text-white cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>

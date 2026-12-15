@@ -4,28 +4,28 @@ import React, { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { BRAND_CONFIG } from "@/config/brand";
+import { createClient } from "@/lib/supabase/client";
 
 const FAQS = [
   {
     q: "What materials do I need?",
-    a: "You can upload product photos, property images, short clips, your logo, or a voice recording. If you do not have files ready yet, you can still submit your project with a written idea and reference links.",
+    a: "You can upload product photos, property images, short clips, your logo, or a voice recording. You can also submit your project with a written idea and reference links.",
   },
   {
     q: "Can you create a script for me?",
-    a: "Yes. Inside the project brief you can select “I don't have a script. Create one for me.” and share a short description of your offer and audience.",
+    a: "Yes. Inside the order brief you can select “I don't have a script. Create one for me.” and share a short description of your offer and audience.",
   },
   {
     q: "Can I request changes?",
-    a: "Yes. When your preview is marked Ready for Review, you can watch the video inside your project and submit written feedback with an optional video timestamp.",
+    a: "Yes. Each video order includes one revision round. When your video is Ready for Review, you can watch it inside your dashboard and submit feedback with an optional timestamp.",
   },
   {
     q: "How do I receive my video?",
-    a: "Once you approve the preview inside your client dashboard, the final video becomes available directly on your project page and in your Downloads library.",
+    a: "Once our producer delivers your video, you can preview and download it directly from your client dashboard or access the shared Drive link if provided.",
   },
   {
     q: "Can I order multiple videos?",
-    a: "Yes. You can submit as many individual projects as needed or use this contact form to discuss recurring monthly production needs.",
+    a: "Yes. You can place individual orders anytime or use this form to discuss a recurring monthly plan.",
   },
 ];
 
@@ -41,12 +41,36 @@ function ContactFormInner() {
       ? "I would like to discuss a monthly video production plan for our business."
       : ""
   );
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.trim() || !message.trim()) return;
-    setSubmitted(true);
+    setError(null);
+    setSubmitting(true);
+    try {
+      const supabase = createClient();
+      const { error: insertError } = await supabase
+        .from("contact_inquiries")
+        .insert({
+          name: name.trim(),
+          email: email.trim(),
+          business_name: business.trim(),
+          topic: isMonthly ? "monthly" : "general",
+          message: message.trim(),
+        });
+      if (insertError) {
+        setError("Could not record inquiry right now. Please try again shortly.");
+        return;
+      }
+      setSubmitted(true);
+    } catch {
+      setError("Network error while sending inquiry.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (submitted) {
@@ -54,10 +78,10 @@ function ContactFormInner() {
       <div className="rounded-2xl border border-[#D6B98C]/35 bg-[#111317] p-8">
         <CheckCircle2 className="h-7 w-7 text-[#D6B98C]" />
         <h2 className="mt-4 text-xl font-semibold text-[#F7F7F5]">
-          Demo inquiry recorded locally
+          Inquiry received
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-[#A1A5AC]">
-          Thank you, {name}. Because this MVP runs in frontend demo mode without an active email server, no email was transmitted to {BRAND_CONFIG.contactEmail}.
+          Thank you, {name}. Your message has been saved for our studio team.
         </p>
         <div className="mt-6">
           <Button
@@ -71,7 +95,7 @@ function ContactFormInner() {
               setMessage("");
             }}
           >
-            Send Another Demo Message
+            Send Another Message
           </Button>
         </div>
       </div>
@@ -83,9 +107,11 @@ function ContactFormInner() {
       onSubmit={handleSubmit}
       className="space-y-5 rounded-2xl border border-white/10 bg-[#111317] p-6 sm:p-8"
     >
-      <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-[#A1A5AC]">
-        Demo status: Submitting this form simulates an inquiry locally; transactional email delivery will be connected in production.
-      </div>
+      {error && (
+        <p className="rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+          {error}
+        </p>
+      )}
 
       <div>
         <label htmlFor="contact-name" className="block text-xs font-medium text-[#A1A5AC]">
@@ -146,8 +172,8 @@ function ContactFormInner() {
         />
       </div>
 
-      <Button type="submit" variant="primary-light" size="lg" fullWidth>
-        Send Message
+      <Button type="submit" variant="primary-light" size="lg" fullWidth disabled={submitting}>
+        {submitting ? "Sending..." : "Send Message"}
       </Button>
     </form>
   );

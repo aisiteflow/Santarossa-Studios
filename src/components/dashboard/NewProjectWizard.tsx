@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,24 +10,26 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Lock,
   Package,
-  Save,
   Sparkles,
   UserCheck,
   Utensils,
   Video,
 } from "lucide-react";
-import { useDemoStore } from "@/context/DemoStoreContext";
-import { AssetUploader } from "@/components/media/AssetUploader";
+import { DEFAULT_PRICING_PACKAGES } from "@/config/pricing";
+import {
+  AssetUploader,
+  type StagedUploadFile,
+} from "@/components/media/AssetUploader";
 import { Button } from "@/components/ui/Button";
-import { paymentService } from "@/services/payment.service";
+import { useWorkspaceProfile } from "@/context/ProfileContext";
+import { useToast } from "@/context/ToastContext";
+import { createClient } from "@/lib/supabase/client";
+import { sanitizeStorageFileName } from "@/lib/format";
+import type { OrderRow, PackageId } from "@/types/database";
 import type {
   CreativeStyleOption,
-  DurationPackageId,
   MusicOption,
-  Project,
-  ProjectAsset,
   VideoFormatOption,
   VideoLanguageOption,
   VoiceoverOption,
@@ -77,24 +79,22 @@ const VOICEOVER_OPTIONS: VoiceoverOption[] = [
 ];
 
 function parseCategoryParam(val: string | null): WizardCategory {
-  const match = VIDEO_CATEGORIES.find((c) => c.id === val);
-  return match ? match.id : "Product Commercial";
+  return VIDEO_CATEGORIES.find((c) => c.id === val)?.id || "Product Commercial";
 }
 
 function parseStyleParam(val: string | null): CreativeStyleOption {
-  const match = STYLES.find((s) => s === val);
-  return match || "Cinematic";
+  return STYLES.find((s) => s === val) || "Cinematic";
 }
 
-function parsePackageParam(val: string | null): DurationPackageId {
+function parsePackageParam(val: string | null): PackageId {
   if (val === "30s" || val === "45s" || val === "60s") return val;
   return "45s";
 }
 
 export function NewProjectWizard() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const { pricing, clientProfile, createProject, pushToast } = useDemoStore();
+  const profile = useWorkspaceProfile();
+  const { pushToast } = useToast();
 
   const initialPackage = parsePackageParam(searchParams.get("package"));
   const initialCategory = parseCategoryParam(searchParams.get("category"));
@@ -102,30 +102,31 @@ export function NewProjectWizard() {
   const referenceTitle = searchParams.get("reference") || "";
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [submittedProject, setSubmittedProject] = useState<Project | null>(null);
-  const [showAdvancedBrief, setShowAdvancedBrief] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [submittedOrder, setSubmittedOrder] = useState<OrderRow | null>(null);
+  const [showOptional, setShowOptional] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // Step 1 state
+  // Step 1
   const [category, setCategory] = useState<WizardCategory>(initialCategory);
-  const [packageId, setPackageId] = useState<DurationPackageId>(initialPackage);
+  const [packageId, setPackageId] = useState<PackageId>(initialPackage);
   const [format, setFormat] = useState<VideoFormatOption>("Vertical 9:16");
   const [requestAdditionalFormats, setRequestAdditionalFormats] = useState(false);
   const [language, setLanguage] = useState<VideoLanguageOption>(
-    clientProfile.preferredLanguage || "English"
+    (LANGUAGES.find((l) => l === profile.preferred_language) as VideoLanguageOption) ||
+      "English"
   );
 
-  // Step 2 state
-  const [assets, setAssets] = useState<ProjectAsset[]>([]);
+  // Step 2 (files)
+  const [files, setFiles] = useState<StagedUploadFile[]>([]);
   const [referenceLink, setReferenceLink] = useState("");
 
-  // Step 3 state
+  // Step 3 (vision)
   const [projectName, setProjectName] = useState(
     referenceTitle ? `${referenceTitle.split("—")[0].trim()} Style Ad` : ""
   );
-  const [businessName, setBusinessName] = useState(clientProfile.businessName || "");
-  const [websiteOrSocial, setWebsiteOrSocial] = useState(clientProfile.website || "");
+  const [businessName, setBusinessName] = useState(profile.business_name || "");
   const [ideaDescription, setIdeaDescription] = useState(
     referenceTitle
       ? `Create a video inspired by "${referenceTitle}" tailored to our brand.`
@@ -133,68 +134,33 @@ export function NewProjectWizard() {
   );
   const [noScriptNeedCreation, setNoScriptNeedCreation] = useState(true);
   const [storylineOrScript, setStorylineOrScript] = useState("");
-  const [keySellingPoints, setKeySellingPoints] = useState("");
-  const [targetAudience, setTargetAudience] = useState("");
-  const [callToAction, setCallToAction] = useState("");
   const [creativeStyle, setCreativeStyle] = useState<CreativeStyleOption>(initialStyle);
   const [musicOption, setMusicOption] = useState<MusicOption>("Choose for Me");
   const [voiceoverOption, setVoiceoverOption] =
     useState<VoiceoverOption>("Choose for Me");
+  const [callToAction, setCallToAction] = useState("");
   const [specialInstructions, setSpecialInstructions] = useState("");
 
   const selectedPackage = useMemo(
-    () => pricing.find((p) => p.id === packageId) || pricing[1],
-    [pricing, packageId]
+    () =>
+      DEFAULT_PRICING_PACKAGES.find((p) => p.id === packageId) ||
+      DEFAULT_PRICING_PACKAGES[1],
+    [packageId]
   );
 
-  const buildInput = (asDraft: boolean) => ({
-    projectName: projectName.trim() || `${category} Project`,
-    businessName: businessName.trim() || clientProfile.businessName,
-    category,
-    packageId,
-    format,
-    requestAdditionalFormats,
-    language,
-    websiteOrSocial: websiteOrSocial.trim(),
-    ideaDescription:
-      ideaDescription.trim() ||
-      `Create a ${selectedPackage.durationSeconds}-second ${category.toLowerCase()} for ${
-        businessName.trim() || "our business"
-      }.`,
-    noScriptNeedCreation,
-    storylineOrScript: storylineOrScript.trim(),
-    keySellingPoints: keySellingPoints.trim(),
-    targetAudience: targetAudience.trim(),
-    callToAction: callToAction.trim(),
-    creativeStyle,
-    musicOption,
-    voiceoverOption,
-    specialInstructions: specialInstructions.trim(),
-    referenceLink: referenceLink.trim(),
-    assets,
-    asDraft,
-  });
-
-  const handleSaveDraft = () => {
-    createProject(buildInput(true));
-    router.push("/dashboard/projects");
-  };
-
   const goNext = () => {
-    setValidationError(null);
+    setError(null);
     if (step === 3) {
       if (!projectName.trim()) {
-        setValidationError("Please give your project a name before reviewing.");
+        setError("Please enter a project name.");
         return;
       }
       if (!businessName.trim()) {
-        setValidationError("Please enter your business or brand name.");
+        setError("Please enter your business name.");
         return;
       }
       if (!ideaDescription.trim()) {
-        setValidationError(
-          "Please describe your idea in one or two sentences so our team knows what to create."
-        );
+        setError("Please describe your video idea.");
         return;
       }
     }
@@ -202,56 +168,127 @@ export function NewProjectWizard() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleSimulateOrder = async () => {
-    const project = createProject(buildInput(false));
-    await paymentService.simulateDemoCheckout({
-      orderNumber: project.orderNumber,
-      packageId: project.packageId,
-      amountUsd: project.priceUsd,
-    });
-    setSubmittedProject(project);
+  const handleSubmitOrder = async () => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const supabase = createClient();
+
+      // 1. Insert order row (trigger generates order_number and enforces authoritative price)
+      const { data: orderData, error: orderError } = await supabase
+        .from("orders")
+        .insert({
+          client_id: profile.id,
+          project_name: projectName.trim(),
+          business_name: businessName.trim(),
+          category,
+          package_id: packageId,
+          duration_seconds: selectedPackage.durationSeconds,
+          price_usd: selectedPackage.priceUsd,
+          format,
+          request_additional_formats: requestAdditionalFormats,
+          language,
+          idea_description: ideaDescription.trim(),
+          no_script_need_creation: noScriptNeedCreation,
+          storyline_or_script: storylineOrScript.trim(),
+          creative_style: creativeStyle,
+          music_option: musicOption,
+          voiceover_option: voiceoverOption,
+          call_to_action: callToAction.trim(),
+          special_instructions: specialInstructions.trim(),
+          reference_link: referenceLink.trim(),
+        })
+        .select("*")
+        .single();
+
+      if (orderError || !orderData) {
+        setError(orderError?.message || "Failed to create order.");
+        return;
+      }
+
+      const createdOrder = orderData as OrderRow;
+
+      // 2. Upload any attached files into private client-assets/<userId>/<orderId>/
+      if (files.length > 0) {
+        for (let i = 0; i < files.length; i++) {
+          const item = files[i];
+          setUploadProgress(`Uploading file ${i + 1} of ${files.length}...`);
+          const safeName = `${Date.now()}-${i}-${sanitizeStorageFileName(item.file.name)}`;
+          const storagePath = `${profile.id}/${createdOrder.id}/${safeName}`;
+
+          const { error: uploadErr } = await supabase.storage
+            .from("client-assets")
+            .upload(storagePath, item.file, { upsert: false });
+
+          if (uploadErr) {
+            setError(
+              `Order ${createdOrder.order_number} was created, but uploading ${item.file.name} failed: ${uploadErr.message}`
+            );
+            setSubmittedOrder(createdOrder);
+            return;
+          }
+
+          await supabase.from("order_assets").insert({
+            order_id: createdOrder.id,
+            uploader_id: profile.id,
+            category: item.category,
+            file_name: item.file.name,
+            mime_type: item.file.type || "application/octet-stream",
+            size_bytes: item.file.size,
+            storage_path: storagePath,
+          });
+        }
+      }
+
+      setUploadProgress(null);
+      setSubmittedOrder(createdOrder);
+      pushToast({
+        title: "Order submitted",
+        description: `${createdOrder.order_number} has been created.`,
+        variant: "success",
+      });
+    } catch {
+      setError("Unexpected error submitting order.");
+    } finally {
+      setSubmitting(false);
+      setUploadProgress(null);
+    }
   };
 
-  if (submittedProject) {
+  if (submittedOrder) {
     return (
       <div className="mx-auto max-w-2xl rounded-2xl border border-black/10 bg-white p-8 text-center shadow-sm sm:p-10">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#FBF6EC] text-[#7B5D2E]">
           <CheckCircle2 className="h-7 w-7" />
         </div>
         <p className="mt-4 text-xs font-semibold uppercase tracking-[0.2em] text-[#7B5D2E]">
-          Demo Order Confirmed
+          Order Submitted
         </p>
         <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[#111214] sm:text-3xl">
-          Your demo project has been created.
+          Your order has been received.
         </h2>
         <p className="mt-2 text-sm text-zinc-600">
-          Order <strong className="text-[#111214]">{submittedProject.orderNumber}</strong> is now live across the Client, Production Studio, and Owner demo workspaces.
+          Order <strong className="text-[#111214]">{submittedOrder.order_number}</strong> is saved in your workspace. Our team will confirm payment and begin production.
         </p>
+
+        {error && (
+          <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            {error}
+          </p>
+        )}
 
         <div className="mt-7 rounded-xl border border-black/10 bg-[#F7F7F5] p-5 text-left text-sm">
           <dl className="grid grid-cols-2 gap-4">
             <div>
               <dt className="text-xs text-zinc-500">Project</dt>
               <dd className="mt-0.5 font-medium text-[#111214]">
-                {submittedProject.projectName}
+                {submittedOrder.project_name}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-zinc-500">Duration & Total</dt>
               <dd className="mt-0.5 font-medium text-[#111214]">
-                {submittedProject.durationSeconds}s — ${submittedProject.priceUsd} USD
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-zinc-500">Category</dt>
-              <dd className="mt-0.5 font-medium text-[#111214]">
-                {submittedProject.category}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-zinc-500">Status</dt>
-              <dd className="mt-0.5 font-medium text-[#111214]">
-                {submittedProject.status}
+                {submittedOrder.duration_seconds}s — ${submittedOrder.price_usd} USD
               </dd>
             </div>
           </dl>
@@ -259,14 +296,14 @@ export function NewProjectWizard() {
 
         <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Button
-            href={`/dashboard/projects/${submittedProject.id}`}
+            href={`/dashboard/projects/${submittedOrder.id}`}
             variant="primary-dark"
             size="lg"
           >
-            View Project
+            View Order
           </Button>
           <Button href="/dashboard" variant="secondary-light" size="lg">
-            Return to Dashboard
+            Return to Overview
           </Button>
         </div>
       </div>
@@ -275,54 +312,41 @@ export function NewProjectWizard() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      {/* Progress Indicator */}
       <div className="rounded-2xl border border-black/10 bg-white p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
-            {[
-              { num: 1, label: "Video" },
-              { num: 2, label: "Files" },
-              { num: 3, label: "Vision" },
-              { num: 4, label: "Review" },
-            ].map((item) => {
-              const active = step === item.num;
-              const done = step > item.num;
-              return (
-                <button
-                  key={item.num}
-                  type="button"
-                  onClick={() => {
-                    if (item.num <= step) setStep(item.num as 1 | 2 | 3 | 4);
-                  }}
-                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors sm:gap-2 sm:px-3 sm:py-1.5 sm:text-xs ${
-                    active
-                      ? "bg-[#111214] text-white"
-                      : done
-                      ? "bg-zinc-100 text-[#111214] cursor-pointer"
-                      : "text-zinc-400"
-                  }`}
-                >
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full text-[10px]">
-                    {done ? <Check className="h-3 w-3" /> : item.num}
-                  </span>
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="inline-flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
-          >
-            <Save className="h-3.5 w-3.5" />
-            Save Draft
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
+          {[
+            { num: 1, label: "Video" },
+            { num: 2, label: "Files" },
+            { num: 3, label: "Vision" },
+            { num: 4, label: "Review" },
+          ].map((item) => {
+            const active = step === item.num;
+            const done = step > item.num;
+            return (
+              <button
+                key={item.num}
+                type="button"
+                onClick={() => {
+                  if (item.num <= step) setStep(item.num as 1 | 2 | 3 | 4);
+                }}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors sm:gap-2 sm:px-3 sm:py-1.5 sm:text-xs ${
+                  active
+                    ? "bg-[#111214] text-white"
+                    : done
+                    ? "bg-zinc-100 text-[#111214] cursor-pointer"
+                    : "text-zinc-400"
+                }`}
+              >
+                <span className="flex h-4 w-4 items-center justify-center rounded-full text-[10px]">
+                  {done ? <Check className="h-3 w-3" /> : item.num}
+                </span>
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* STEP 1 — Choose Your Video */}
       {step === 1 && (
         <div className="space-y-8 rounded-2xl border border-black/10 bg-white p-6 sm:p-8">
           <div>
@@ -345,7 +369,7 @@ export function NewProjectWizard() {
                   onClick={() => setCategory(cat.id)}
                   className={`flex items-start gap-3.5 rounded-xl border p-4 text-left transition-all cursor-pointer ${
                     selected
-                      ? "border-[#111214] bg-[#111214] text-white shadow-sm"
+                      ? "border-[#111214] bg-[#111214] text-white"
                       : "border-black/10 bg-[#F7F7F5] text-[#111214] hover:border-black/30"
                   }`}
                 >
@@ -369,11 +393,10 @@ export function NewProjectWizard() {
             })}
           </div>
 
-          {/* Video Length */}
           <div>
             <h3 className="text-sm font-semibold text-[#111214]">Video length</h3>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {pricing.map((pkg) => {
+              {DEFAULT_PRICING_PACKAGES.map((pkg) => {
                 const selected = packageId === pkg.id;
                 return (
                   <button
@@ -412,7 +435,6 @@ export function NewProjectWizard() {
             </div>
           </div>
 
-          {/* Video Format & Language */}
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             <div>
               <h3 className="text-sm font-semibold text-[#111214]">Video format</h3>
@@ -422,10 +444,10 @@ export function NewProjectWizard() {
                     key={fmt}
                     type="button"
                     onClick={() => setFormat(fmt)}
-                    className={`rounded-full border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                    className={`rounded-full border px-3.5 py-2 text-xs font-medium cursor-pointer ${
                       format === fmt
                         ? "border-[#111214] bg-[#111214] text-white"
-                        : "border-black/10 bg-[#F7F7F5] text-[#111214] hover:border-black/30"
+                        : "border-black/10 bg-[#F7F7F5] text-[#111214]"
                     }`}
                   >
                     {fmt}
@@ -439,7 +461,7 @@ export function NewProjectWizard() {
                   onChange={(e) => setRequestAdditionalFormats(e.target.checked)}
                   className="h-4 w-4 accent-[#111214]"
                 />
-                <span>Request additional aspect ratios for production review</span>
+                <span>Request additional aspect ratios for review</span>
               </label>
             </div>
 
@@ -451,10 +473,10 @@ export function NewProjectWizard() {
                     key={lang}
                     type="button"
                     onClick={() => setLanguage(lang)}
-                    className={`rounded-full border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                    className={`rounded-full border px-3.5 py-2 text-xs font-medium cursor-pointer ${
                       language === lang
                         ? "border-[#111214] bg-[#111214] text-white"
-                        : "border-black/10 bg-[#F7F7F5] text-[#111214] hover:border-black/30"
+                        : "border-black/10 bg-[#F7F7F5] text-[#111214]"
                     }`}
                   >
                     {lang}
@@ -466,61 +488,38 @@ export function NewProjectWizard() {
         </div>
       )}
 
-      {/* STEP 2 — Upload Your Files */}
       {step === 2 && (
         <div className="space-y-6 rounded-2xl border border-black/10 bg-white p-6 sm:p-8">
-          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-[0.18em] text-zinc-500">
-                Step 2 of 4
-              </p>
-              <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#111214]">
-                Show us what you have.
-              </h2>
-              <p className="mt-1 text-sm text-zinc-600">
-                Add photos, clips, logos, or a voice note — or continue with just your idea.
-              </p>
-            </div>
+          <div>
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-zinc-500">
+              Step 2 of 4
+            </p>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#111214]">
+              Upload your files.
+            </h2>
+            <p className="mt-1 text-sm text-zinc-600">
+              Files are stored privately in your workspace. You can also continue with a reference link or idea only.
+            </p>
           </div>
 
           <AssetUploader
-            assets={assets}
+            files={files}
             referenceLink={referenceLink}
-            onChangeAssets={setAssets}
+            onChangeFiles={setFiles}
             onChangeReferenceLink={setReferenceLink}
           />
         </div>
       )}
 
-      {/* STEP 3 — Tell Us Your Idea */}
       {step === 3 && (
         <div className="space-y-6 rounded-2xl border border-black/10 bg-white p-6 sm:p-8">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-[0.18em] text-zinc-500">
-                Step 3 of 4
-              </p>
-              <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#111214]">
-                What&apos;s your vision?
-              </h2>
-            </div>
-
-            {clientProfile.brandKit.brandToneNotes && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSpecialInstructions((prev) =>
-                    prev
-                      ? prev
-                      : `Brand Kit: ${clientProfile.brandKit.brandToneNotes} (Colors: ${clientProfile.brandKit.primaryColor}, ${clientProfile.brandKit.secondaryColor})`
-                  );
-                  pushToast({ title: "Saved Brand Kit applied to brief" });
-                }}
-                className="rounded-full border border-black/15 bg-[#F7F7F5] px-3.5 py-1.5 text-xs font-medium text-[#111214] hover:bg-zinc-200/70 cursor-pointer"
-              >
-                Apply Saved Brand Kit
-              </button>
-            )}
+          <div>
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-zinc-500">
+              Step 3 of 4
+            </p>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#111214]">
+              What&apos;s your vision?
+            </h2>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -534,7 +533,7 @@ export function NewProjectWizard() {
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
                 placeholder="e.g., Sunset Penthouse Launch"
-                className="mt-1.5 w-full rounded-xl border border-black/12 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214] focus:border-[#111214] focus:outline-none"
+                className="mt-1.5 w-full rounded-xl border border-black/12 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214]"
               />
             </div>
 
@@ -548,7 +547,7 @@ export function NewProjectWizard() {
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
                 placeholder="Your company or brand"
-                className="mt-1.5 w-full rounded-xl border border-black/12 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214] focus:border-[#111214] focus:outline-none"
+                className="mt-1.5 w-full rounded-xl border border-black/12 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214]"
               />
             </div>
           </div>
@@ -563,7 +562,7 @@ export function NewProjectWizard() {
               value={ideaDescription}
               onChange={(e) => setIdeaDescription(e.target.value)}
               placeholder='Example: "Create a luxury video for my new property using these photos."'
-              className="mt-1.5 w-full rounded-xl border border-black/12 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214] focus:border-[#111214] focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-black/12 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214]"
             />
           </div>
 
@@ -577,7 +576,6 @@ export function NewProjectWizard() {
             <span>I don&apos;t have a script. Create one for me.</span>
           </label>
 
-          {/* Creative Style */}
           <div>
             <span className="block text-xs font-semibold text-zinc-700">Creative style</span>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -586,10 +584,10 @@ export function NewProjectWizard() {
                   key={st}
                   type="button"
                   onClick={() => setCreativeStyle(st)}
-                  className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`rounded-full border px-3.5 py-1.5 text-xs font-medium cursor-pointer ${
                     creativeStyle === st
                       ? "border-[#111214] bg-[#111214] text-white"
-                      : "border-black/10 bg-[#F7F7F5] text-zinc-700 hover:border-black/30"
+                      : "border-black/10 bg-[#F7F7F5] text-zinc-700"
                   }`}
                 >
                   {st}
@@ -598,7 +596,6 @@ export function NewProjectWizard() {
             </div>
           </div>
 
-          {/* Music & Voiceover */}
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div>
               <span className="block text-xs font-semibold text-zinc-700">Music</span>
@@ -608,10 +605,10 @@ export function NewProjectWizard() {
                     key={m}
                     type="button"
                     onClick={() => setMusicOption(m)}
-                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    className={`rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer ${
                       musicOption === m
                         ? "border-[#111214] bg-[#111214] text-white"
-                        : "border-black/10 bg-[#F7F7F5] text-zinc-700 hover:border-black/30"
+                        : "border-black/10 bg-[#F7F7F5] text-zinc-700"
                     }`}
                   >
                     {m}
@@ -628,10 +625,10 @@ export function NewProjectWizard() {
                     key={v}
                     type="button"
                     onClick={() => setVoiceoverOption(v)}
-                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    className={`rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer ${
                       voiceoverOption === v
                         ? "border-[#111214] bg-[#111214] text-white"
-                        : "border-black/10 bg-[#F7F7F5] text-zinc-700 hover:border-black/30"
+                        : "border-black/10 bg-[#F7F7F5] text-zinc-700"
                     }`}
                   >
                     {v}
@@ -641,36 +638,20 @@ export function NewProjectWizard() {
             </div>
           </div>
 
-          {/* Collapsible Optional Creative Details */}
           <div className="rounded-xl border border-black/10">
             <button
               type="button"
-              onClick={() => setShowAdvancedBrief((v) => !v)}
+              onClick={() => setShowOptional((v) => !v)}
               className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-[#111214] cursor-pointer"
             >
-              <span>Optional details (script, audience, website, call to action)</span>
+              <span>Optional details (script, call to action, special notes)</span>
               <ChevronDown
-                className={`h-4 w-4 transition-transform ${
-                  showAdvancedBrief ? "rotate-180" : ""
-                }`}
+                className={`h-4 w-4 transition-transform ${showOptional ? "rotate-180" : ""}`}
               />
             </button>
 
-            {showAdvancedBrief && (
+            {showOptional && (
               <div className="space-y-4 border-t border-black/10 p-4">
-                <div>
-                  <label htmlFor="wiz-web" className="block text-xs font-medium text-zinc-600">
-                    Website or social media link
-                  </label>
-                  <input
-                    id="wiz-web"
-                    type="text"
-                    value={websiteOrSocial}
-                    onChange={(e) => setWebsiteOrSocial(e.target.value)}
-                    placeholder="https://yourbrand.com or @handle"
-                    className="mt-1 w-full rounded-lg border border-black/10 bg-[#F7F7F5] px-3 py-2 text-sm text-[#111214]"
-                  />
-                </div>
                 {!noScriptNeedCreation && (
                   <div>
                     <label htmlFor="wiz-script" className="block text-xs font-medium text-zinc-600">
@@ -681,39 +662,10 @@ export function NewProjectWizard() {
                       rows={3}
                       value={storylineOrScript}
                       onChange={(e) => setStorylineOrScript(e.target.value)}
-                      placeholder="Paste your script or scene breakdown"
                       className="mt-1 w-full rounded-lg border border-black/10 bg-[#F7F7F5] px-3 py-2 text-sm text-[#111214]"
                     />
                   </div>
                 )}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="wiz-usp" className="block text-xs font-medium text-zinc-600">
-                      Key selling points
-                    </label>
-                    <input
-                      id="wiz-usp"
-                      type="text"
-                      value={keySellingPoints}
-                      onChange={(e) => setKeySellingPoints(e.target.value)}
-                      placeholder="e.g., 48-hour delivery, handcrafted materials"
-                      className="mt-1 w-full rounded-lg border border-black/10 bg-[#F7F7F5] px-3 py-2 text-sm text-[#111214]"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="wiz-aud" className="block text-xs font-medium text-zinc-600">
-                      Target audience
-                    </label>
-                    <input
-                      id="wiz-aud"
-                      type="text"
-                      value={targetAudience}
-                      onChange={(e) => setTargetAudience(e.target.value)}
-                      placeholder="e.g., Luxury homeowners, skincare buyers"
-                      className="mt-1 w-full rounded-lg border border-black/10 bg-[#F7F7F5] px-3 py-2 text-sm text-[#111214]"
-                    />
-                  </div>
-                </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label htmlFor="wiz-cta" className="block text-xs font-medium text-zinc-600">
@@ -737,7 +689,6 @@ export function NewProjectWizard() {
                       type="text"
                       value={specialInstructions}
                       onChange={(e) => setSpecialInstructions(e.target.value)}
-                      placeholder="Anything else to keep in mind"
                       className="mt-1 w-full rounded-lg border border-black/10 bg-[#F7F7F5] px-3 py-2 text-sm text-[#111214]"
                     />
                   </div>
@@ -746,161 +697,117 @@ export function NewProjectWizard() {
             )}
           </div>
 
-          {validationError && (
+          {error && (
             <p className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
-              {validationError}
+              {error}
             </p>
           )}
         </div>
       )}
 
-      {/* STEP 4 — Review & Demo Checkout */}
       {step === 4 && (
-        <div className="space-y-6">
-          <div className="rounded-2xl border border-black/10 bg-white p-6 sm:p-8">
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-zinc-500">
-              Step 4 of 4
-            </p>
-            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#111214]">
-              Review your order
-            </h2>
+        <div className="rounded-2xl border border-black/10 bg-white p-6 sm:p-8">
+          <p className="text-xs font-medium uppercase tracking-[0.18em] text-zinc-500">
+            Step 4 of 4
+          </p>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#111214]">
+            Review and submit order
+          </h2>
 
-            <div className="mt-6 divide-y divide-black/10 rounded-xl border border-black/10 bg-[#F7F7F5]">
-              <div className="flex items-start justify-between gap-4 p-4">
-                <div>
-                  <p className="text-xs font-medium text-zinc-500">Project & Vision</p>
-                  <p className="mt-1 text-sm font-semibold text-[#111214]">
-                    {projectName} · {businessName}
-                  </p>
-                  <p className="mt-1 text-xs text-zinc-600">{ideaDescription}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStep(3)}
-                  className="text-xs font-medium text-[#111214] underline cursor-pointer"
-                >
-                  Edit
-                </button>
+          <div className="mt-6 divide-y divide-black/10 rounded-xl border border-black/10 bg-[#F7F7F5]">
+            <div className="flex items-start justify-between gap-4 p-4">
+              <div>
+                <p className="text-xs font-medium text-zinc-500">Project & Vision</p>
+                <p className="mt-1 text-sm font-semibold text-[#111214]">
+                  {projectName} · {businessName}
+                </p>
+                <p className="mt-1 text-xs text-zinc-600">{ideaDescription}</p>
               </div>
-
-              <div className="flex items-start justify-between gap-4 p-4">
-                <div>
-                  <p className="text-xs font-medium text-zinc-500">Video Specifications</p>
-                  <p className="mt-1 text-sm font-semibold text-[#111214]">
-                    {category} · {selectedPackage.durationSeconds} seconds · {format}
-                  </p>
-                  <p className="mt-0.5 text-xs text-zinc-600">
-                    Style: {creativeStyle} · Language: {language}
-                    {requestAdditionalFormats ? " · Additional formats requested" : ""}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className="text-xs font-medium text-[#111214] underline cursor-pointer"
-                >
-                  Edit
-                </button>
-              </div>
-
-              <div className="flex items-start justify-between gap-4 p-4">
-                <div>
-                  <p className="text-xs font-medium text-zinc-500">Selected Materials</p>
-                  <p className="mt-1 text-sm font-semibold text-[#111214]">
-                    {assets.length} local file{assets.length === 1 ? "" : "s"} selected
-                    {referenceLink ? " + reference link" : ""}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  className="text-xs font-medium text-[#111214] underline cursor-pointer"
-                >
-                  Edit
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between p-4">
-                <span className="text-sm font-semibold text-[#111214]">Total Price</span>
-                <span className="text-2xl font-semibold text-[#111214]">
-                  ${selectedPackage.priceUsd} USD
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setStep(3)}
+                className="text-xs font-medium text-[#111214] underline cursor-pointer"
+              >
+                Edit
+              </button>
             </div>
 
-            {!checkoutOpen ? (
-              <div className="mt-6 flex justify-end">
-                <Button
-                  type="button"
-                  onClick={() => setCheckoutOpen(true)}
-                  variant="primary-dark"
-                  size="lg"
-                >
-                  Continue to Payment
-                </Button>
-              </div>
-            ) : (
-              <div className="mt-6 rounded-2xl border border-[#D6B98C]/60 bg-[#FBF6EC]/60 p-5 sm:p-6">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7B5D2E]">
-                      Demo Checkout Preview
-                    </p>
-                    <h3 className="mt-1 text-base font-semibold text-[#111214]">
-                      Payment integration placeholder — no charge will be made
-                    </h3>
-                  </div>
-                  <Lock className="h-4 w-4 text-[#7B5D2E]" />
-                </div>
-
-                <p className="mt-2 text-xs text-zinc-600">
-                  In production, Stripe Checkout will securely process Credit/Debit Card, Apple Pay, and Google Pay. No card details are collected in demo mode.
+            <div className="flex items-start justify-between gap-4 p-4">
+              <div>
+                <p className="text-xs font-medium text-zinc-500">Specifications</p>
+                <p className="mt-1 text-sm font-semibold text-[#111214]">
+                  {category} · {selectedPackage.durationSeconds} seconds · {format}
                 </p>
-
-                {/* Non-interactive payment method previews */}
-                <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                  {[
-                    "Credit or Debit Card (Future Stripe)",
-                    "Apple Pay (Future Stripe)",
-                    "Google Pay (Future Stripe)",
-                  ].map((label) => (
-                    <div
-                      key={label}
-                      aria-disabled="true"
-                      className="rounded-xl border border-black/10 bg-white/80 px-3.5 py-2.5 text-xs font-medium text-zinc-500"
-                    >
-                      {label}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-sm font-semibold text-[#111214]">
-                    Demo Order Total: ${selectedPackage.priceUsd} USD
-                  </span>
-                  <Button
-                    type="button"
-                    onClick={handleSimulateOrder}
-                    variant="primary-dark"
-                    size="lg"
-                  >
-                    Simulate Order Submission
-                  </Button>
-                </div>
+                <p className="mt-0.5 text-xs text-zinc-600">
+                  Style: {creativeStyle} · Language: {language} · Includes 1 revision
+                </p>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="text-xs font-medium text-[#111214] underline cursor-pointer"
+              >
+                Edit
+              </button>
+            </div>
+
+            <div className="flex items-start justify-between gap-4 p-4">
+              <div>
+                <p className="text-xs font-medium text-zinc-500">Files</p>
+                <p className="mt-1 text-sm font-semibold text-[#111214]">
+                  {files.length} file{files.length === 1 ? "" : "s"} ready to upload
+                  {referenceLink ? " + reference link" : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="text-xs font-medium text-[#111214] underline cursor-pointer"
+              >
+                Edit
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between p-4">
+              <span className="text-sm font-semibold text-[#111214]">Order Total</span>
+              <span className="text-2xl font-semibold text-[#111214]">
+                ${selectedPackage.priceUsd} USD
+              </span>
+            </div>
+          </div>
+
+          <p className="mt-4 text-xs leading-relaxed text-zinc-600">
+            Online card checkout is not yet enabled; our studio team confirms payment with you directly once your order is received.
+          </p>
+
+          {error && (
+            <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+              {error}
+            </p>
+          )}
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-zinc-500">{uploadProgress || ""}</span>
+            <Button
+              type="button"
+              variant="primary-dark"
+              size="lg"
+              disabled={submitting}
+              onClick={handleSubmitOrder}
+            >
+              {submitting ? uploadProgress || "Submitting..." : "Submit Order"}
+            </Button>
           </div>
         </div>
       )}
 
-      {/* Footer Navigation Controls */}
       <div className="flex items-center justify-between">
         <Button
           type="button"
           variant="secondary-light"
-          disabled={step === 1}
+          disabled={step === 1 || submitting}
           onClick={() => {
-            setValidationError(null);
+            setError(null);
             setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : s));
           }}
         >

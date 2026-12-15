@@ -1,74 +1,63 @@
-# Santarossa Studios — Frontend MVP
+# Santarossa Studios
 
-Premium AI-powered video advertising agency storefront, client project workspace, owner administration console, and production studio desk built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Framer Motion**, and **Lucide React**.
-
-> **Demo Mode Notice:** This frontend MVP runs entirely with local mock data, React state, and browser `localStorage` (`santarossa_demo_state_v1`). No real authentication, payment processing, email delivery, or remote file storage is active.
+Cinematic AI-powered video advertising agency platform built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Framer Motion**, and **Supabase** (Authentication, PostgreSQL with strict Row Level Security, and Private Storage).
 
 ---
 
-## 1. Running Locally
+## 1. Local Setup
+
+1. Copy `.env.example` to `.env.local` and set your Supabase values:
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-supabase-publishable-key
+```
+
+2. Install dependencies and run locally:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
-
-Production build & verification:
+3. Run typecheck, lint, and production build:
 
 ```bash
 npx tsc --noEmit
 npm run lint
 npm run build
-npm run start
 ```
 
 ---
 
-## 2. Demo Dashboards & Routes
+## 2. Database, Storage & Role Setup (Supabase)
 
-Public Website:
-- `/` — Cinematic Homepage (Showreel hero, Selected Work, How It Works, Industries, Pricing, Final CTA)
-- `/portfolio` — Filterable 9:16 video portfolio & lightbox player
-- `/pricing` — Retail USD pricing packages (`$90`, `$109`, `$139`)
-- `/how-it-works` — Managed production workflow overview
-- `/contact` — Demo contact form & FAQ accordion
-- `/login` and `/signup` — Split-layout demo authentication with **Explore Demo Dashboard**
-
-Connected Demo Workspaces (switch anytime via the **Demo Role** pill inside any workspace header):
-- `/dashboard` — Client Overview, New Project Wizard (`/dashboard/new-project`), Projects (`/dashboard/projects`), Downloads (`/dashboard/downloads`), Billing (`/dashboard/billing`), Settings (`/dashboard/settings`)
-- `/studio` — Production Studio Desk, Queue (`/studio/orders`), Order Detail & Video Upload Picker (`/studio/orders/[id]`), Revisions (`/studio/revisions`), Completed (`/studio/completed`)
-- `/admin` — Owner Overview, Orders (`/admin/orders`), Clients (`/admin/clients`), Revenue (`/admin/revenue`), Payments (`/admin/payments`), Centralized Pricing & Settings (`/admin/settings`)
+1. Open your Supabase Dashboard → **SQL Editor** and run `supabase/migrations/20261215000001_santarossa_schema.sql`.
+   - Creates `profiles`, `orders`, `order_assets`, `order_deliverables`, `order_revisions`, `notifications`, and `contact_inquiries`.
+   - Creates private storage buckets `client-assets` and `order-deliverables`.
+   - Applies least-privilege explicit API grants, strict RLS policies, and triggers enforcing server-side pricing, role protection, and the 1-revision limit per order.
+2. In **Authentication → URL Configuration**, add your site URL and redirect URLs:
+   - `http://localhost:3000/auth/callback`
+   - `https://santarossa-studios.vercel.app/auth/callback`
+3. In **Authentication → Providers → Google**, confirm your Google Client ID and Client Secret are configured.
+4. Have Gino and Waqas sign up once via `/signup` (or Google), then run `supabase/seed_staff_roles.sql` in SQL Editor to promote their `role` to `'admin'` (Gino) and `'producer'` (Waqas).
 
 ---
 
-## 3. Replacing Portfolio Videos
+## 3. Application Routes & Portals
 
-1. Place your web-optimized `.mp4` files inside `public/videos/` and matching `.jpg` posters inside `public/posters/` (raw high-bitrate masters placed in root `public/*.mp4` are git-ignored by default).
-2. Update the centralized portfolio list and hero showreel config in `src/config/media.ts`.
-
----
-
-## 4. Updating Pricing
-
-- Edit default USD retail tiers (`30s`, `45s`, `60s`) in `src/config/pricing.ts`.
-- You can also test live pricing updates in demo mode under `/admin/settings`.
+- **Public Website:** `/`, `/portfolio`, `/pricing`, `/how-it-works`, `/contact`, `/privacy`, `/terms`
+- **Client Auth:** `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/auth/callback`
+- **Client Dashboard:** `/dashboard`, `/dashboard/new-project`, `/dashboard/projects`, `/dashboard/projects/[id]`, `/dashboard/downloads`, `/dashboard/settings`
+- **Staff Login Portal (Shortcut `Ctrl+Shift+L`):** `/studio`
+- **Admin Dashboard (Gino):** `/admin`, `/admin/orders`, `/admin/clients`, `/admin/revisions`, `/admin/revenue`
+- **Producer Dashboard (Waqas):** `/producer`, `/producer/orders/[id]`, `/producer/completed`
 
 ---
 
-## 5. Changing Branding & Domain
+## 4. Remaining Manual Setup / Pending Integrations
 
-- Edit agency name, configurable domain (`NEXT_PUBLIC_SITE_URL`), and contact email placeholder in `src/config/brand.ts` (and `.env.example`).
-- Update the custom SVG monogram and wordmark in `src/components/brand/BrandLogo.tsx` and `src/app/icon.svg`.
-
----
-
-## 6. Pending Backend Integrations
-
-Clean integration boundaries are stubbed in `src/services/`:
-- `src/services/auth.service.ts` — Real authentication & server-side RBAC (e.g., Supabase Auth / NextAuth)
-- `src/services/orders.service.ts` — Persistent database & real-time updates (e.g., Supabase Postgres)
-- `src/services/storage.service.ts` — Private cloud object storage for client assets & studio deliverables (e.g., Cloudflare R2 / S3 / Supabase Storage)
-- `src/services/payment.service.ts` — Stripe Checkout Sessions & webhook order fulfillment
-- `src/services/email.service.ts` — Transactional email alerts (e.g., Resend)
+- Execute `supabase/migrations/20261215000001_santarossa_schema.sql` and `supabase/seed_staff_roles.sql` in Supabase SQL Editor.
+- Configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Vercel Project Settings → Environment Variables.
+- Add production callback URL (`https://<your-domain>/auth/callback`) and Google OAuth credentials in Supabase Authentication settings.
+- Automated payment checkout (Stripe) and automated transactional email delivery (Resend) are not yet connected; orders record in-app and payment statuses are confirmed manually by Admin.

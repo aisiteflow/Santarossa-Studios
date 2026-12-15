@@ -1,139 +1,144 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useDemoStore } from "@/context/DemoStoreContext";
-import type { ProjectStatus } from "@/types/platform";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { OrderStatusBadge, PaymentStatusBadge } from "@/components/ui/StatusBadge";
+import { useWorkspaceProfile } from "@/context/ProfileContext";
+import { createClient } from "@/lib/supabase/client";
+import { formatShortDate } from "@/lib/format";
+import { ORDER_STATUS_LABELS, type OrderRow, type OrderStatus } from "@/types/database";
 
-const STATUS_FILTERS: ("All" | ProjectStatus)[] = [
-  "All",
-  "Draft",
-  "Submitted",
-  "Awaiting Payment",
-  "In Production",
-  "Ready for Review",
-  "Revision Requested",
-  "Completed",
+const FILTERS: ("all" | OrderStatus)[] = [
+  "all",
+  "submitted",
+  "in_production",
+  "ready_for_review",
+  "revision_requested",
+  "completed",
 ];
 
-export default function ClientProjectsPage() {
-  const { projects, clientProfile, updateDraftAndSubmit } = useDemoStore();
-  const [statusFilter, setStatusFilter] = useState<"All" | ProjectStatus>("All");
+export default function ClientOrdersPage() {
+  const profile = useWorkspaceProfile();
+  const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
   const [query, setQuery] = useState("");
 
-  const clientProjects = useMemo(() => {
-    return projects
-      .filter((p) => p.clientId === clientProfile.id)
-      .filter((p) => (statusFilter === "All" ? true : p.status === statusFilter))
-      .filter((p) =>
+  useEffect(() => {
+    let active = true;
+    const supabase = createClient();
+    supabase
+      .from("orders")
+      .select("*")
+      .eq("client_id", profile.id)
+      .order("created_at", { ascending: false })
+      .then(({ data }: { data: unknown }) => {
+        if (active) {
+          setOrders((data as OrderRow[]) || []);
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile.id]);
+
+  const filtered = useMemo(() => {
+    return orders
+      .filter((o) => (statusFilter === "all" ? true : o.status === statusFilter))
+      .filter((o) =>
         query.trim()
-          ? p.projectName.toLowerCase().includes(query.toLowerCase()) ||
-            p.orderNumber.toLowerCase().includes(query.toLowerCase())
+          ? o.project_name.toLowerCase().includes(query.toLowerCase()) ||
+            o.order_number.toLowerCase().includes(query.toLowerCase())
           : true
       );
-  }, [projects, clientProfile.id, statusFilter, query]);
+  }, [orders, statusFilter, query]);
 
   return (
-    <WorkspaceShell role="client" pageTitle="My Projects">
+    <WorkspaceShell role="client" profile={profile} pageTitle="My Orders">
       <div className="space-y-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div className="relative flex-1 max-w-sm">
+          <div className="relative max-w-sm flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search projects or order IDs..."
-              className="h-10 w-full rounded-full border border-black/10 bg-white pl-10 pr-4 text-sm text-[#111214] focus:border-[#111214] focus:outline-none"
+              placeholder="Search project or order number..."
+              className="h-10 w-full rounded-full border border-black/10 bg-white pl-10 pr-4 text-sm text-[#111214]"
             />
           </div>
           <Button href="/dashboard/new-project" variant="primary-dark">
             <Plus className="h-4 w-4" />
-            New Video Project
+            New Order
           </Button>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {STATUS_FILTERS.map((st) => (
+          {FILTERS.map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer ${
                 statusFilter === st
                   ? "border-[#111214] bg-[#111214] text-white"
-                  : "border-black/10 bg-white text-zinc-600 hover:border-black/25"
+                  : "border-black/10 bg-white text-zinc-600"
               }`}
             >
-              {st}
+              {st === "all" ? "All" : ORDER_STATUS_LABELS[st]}
             </button>
           ))}
         </div>
 
-        {clientProjects.length === 0 ? (
+        {loading ? (
+          <div className="space-y-3">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-24 rounded-2xl" />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
           <EmptyState
-            title="No matching projects"
-            description="Adjust your status filter or start a new video brief."
-            actionLabel="New Video Project"
+            title="No orders found"
+            description="Create a new order or clear your search filter."
+            actionLabel="New Order"
             actionHref="/dashboard/new-project"
           />
         ) : (
           <div className="space-y-3">
-            {clientProjects.map((proj) => (
+            {filtered.map((ord) => (
               <div
-                key={proj.id}
+                key={ord.id}
                 className="flex flex-col justify-between gap-4 rounded-2xl border border-black/10 bg-white p-5 sm:flex-row sm:items-center"
               >
-                <div className="flex items-center gap-4">
-                  <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-[#111317]">
-                    {proj.thumbnailUrl && (
-                      <img
-                        src={proj.thumbnailUrl}
-                        alt={proj.projectName}
-                        className="h-full w-full object-cover"
-                      />
-                    )}
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-mono text-zinc-500">
+                      {ord.order_number}
+                    </span>
+                    <PaymentStatusBadge status={ord.payment_status} />
                   </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-base font-semibold text-[#111214]">
-                        {proj.projectName}
-                      </h2>
-                      {proj.isDemoSample && (
-                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-600">
-                          Demo Sample
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 text-xs text-zinc-500">
-                      {proj.orderNumber} · {proj.category} · {proj.durationSeconds}s · $
-                      {proj.priceUsd} USD
-                    </p>
-                  </div>
+                  <h2 className="mt-1 text-base font-semibold text-[#111214]">
+                    {ord.project_name}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-zinc-500">
+                    {ord.category} · {ord.duration_seconds}s · ${ord.price_usd} USD ·{" "}
+                    {formatShortDate(ord.created_at)}
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
-                  <StatusBadge status={proj.status} theme="light" />
-                  {proj.status === "Draft" && (
-                    <Button
-                      type="button"
-                      variant="champagne"
-                      size="sm"
-                      onClick={() => updateDraftAndSubmit(proj.id)}
-                    >
-                      Submit Demo Draft
-                    </Button>
-                  )}
+                  <OrderStatusBadge status={ord.status} />
                   <Button
-                    href={`/dashboard/projects/${proj.id}`}
+                    href={`/dashboard/projects/${ord.id}`}
                     variant="secondary-light"
                     size="sm"
                   >
-                    View Project
+                    View Order
                   </Button>
                 </div>
               </div>
