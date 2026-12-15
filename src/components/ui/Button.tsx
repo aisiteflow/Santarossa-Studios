@@ -17,6 +17,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   href?: string;
+  prefetch?: boolean;
   fullWidth?: boolean;
 }
 
@@ -45,6 +46,7 @@ export function Button({
   variant = "primary-light",
   size = "md",
   href,
+  prefetch,
   fullWidth = false,
   className = "",
   children,
@@ -62,7 +64,7 @@ export function Button({
 
   if (href) {
     return (
-      <Link href={href} className={classes}>
+      <Link href={href} prefetch={prefetch} className={classes}>
         {children}
       </Link>
     );

@@ -1,12 +1,20 @@
 "use client";
 
 import React, { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { PORTFOLIO_ITEMS, type PortfolioItem } from "@/config/media";
 import { PortfolioCard } from "@/components/media/PortfolioCard";
-import { VideoViewerModal } from "@/components/media/VideoViewerModal";
 import { Reveal } from "@/components/ui/MotionPrimitives";
+
+const VideoViewerModal = dynamic(
+  () =>
+    import("@/components/media/VideoViewerModal").then(
+      (m) => m.VideoViewerModal
+    ),
+  { ssr: false }
+);
 
 export function SelectedWorkSection() {
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -60,12 +68,14 @@ export function SelectedWorkSection() {
         </div>
       </div>
 
-      <VideoViewerModal
-        items={PORTFOLIO_ITEMS}
-        activeItem={activeItem}
-        onClose={() => setActiveItem(null)}
-        onSelect={setActiveItem}
-      />
+      {activeItem && (
+        <VideoViewerModal
+          items={PORTFOLIO_ITEMS}
+          activeItem={activeItem}
+          onClose={() => setActiveItem(null)}
+          onSelect={setActiveItem}
+        />
+      )}
     </section>
   );
 }

@@ -85,6 +85,7 @@ export function PricingSection({
                   <div className="mt-8">
                     <Button
                       href={`/dashboard/new-project?package=${pkg.id}`}
+                      prefetch={false}
                       variant={featured ? "primary-light" : "secondary-dark"}
                       size="lg"
                       fullWidth

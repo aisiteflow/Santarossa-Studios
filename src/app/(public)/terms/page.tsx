@@ -4,7 +4,8 @@ import { BRAND_CONFIG } from "@/config/brand";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
-  description: "Draft Terms of Service for Santarossa Studios pending legal review.",
+  description:
+    "Draft Terms of Service for Santarossa Studios pending legal review.",
 };
 
 export default function TermsPage() {
@@ -12,7 +13,7 @@ export default function TermsPage() {
     <section className="bg-[#090A0C] pt-32 pb-24 sm:pt-36">
       <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
         <div className="rounded-xl border border-[#D6B98C]/35 bg-[#D6B98C]/10 px-4 py-3 text-xs text-[#D6B98C]">
-          Draft for Legal Review — Replace with counselor-approved copy before public commercial launch.
+          Draft for Legal Review — Insert legal entity name, governing jurisdiction, and refund terms before commercial launch.
         </div>
 
         <h1 className="mt-6 text-3xl font-semibold tracking-tight text-[#F7F7F5] sm:text-4xl">
@@ -24,37 +25,57 @@ export default function TermsPage() {
 
         <div className="mt-8 space-y-6 text-sm leading-relaxed text-[#A1A5AC]">
           <div>
-            <h2 className="text-base font-semibold text-[#F7F7F5]">1. Scope of Managed Creative Services</h2>
+            <h2 className="text-base font-semibold text-[#F7F7F5]">
+              1. Scope of Managed Production Services
+            </h2>
             <p className="mt-2">
-              {BRAND_CONFIG.name} provides custom commercial video production based on creative briefs, client-provided assets, and selected video duration packages (30 seconds at $90 USD, 45 seconds at $109 USD, and 60 seconds at $139 USD).
+              {BRAND_CONFIG.name} provides custom commercial video production managed by our creative team based on your submitted brief, uploaded materials, and chosen runtime package: Essential (30 seconds, $90 USD), Signature (45 seconds, $109 USD), or Cinematic (60 seconds, $139 USD). Portfolio examples shown on the public site are concept advertisements illustrating studio style and pacing.
             </p>
           </div>
 
           <div>
-            <h2 className="text-base font-semibold text-[#F7F7F5]">2. Orders & Payment Confirmation</h2>
+            <h2 className="text-base font-semibold text-[#F7F7F5]">
+              2. Accounts, Roles & Workspace Security
+            </h2>
             <p className="mt-2">
-              Submitting a brief creates a project order in your client workspace. Because automated online checkout is pending integration, payment confirmation and monthly plan billing are verified directly with {BRAND_CONFIG.name} administration.
+              You must provide accurate registration details and safeguard your credentials. Access across Client, Producer, and Admin dashboards is separated and enforced server-side; unauthorized attempts to access restricted portals or bypass order controls are prohibited.
             </p>
           </div>
 
           <div>
-            <h2 className="text-base font-semibold text-[#F7F7F5]">3. Client Materials & Ownership</h2>
+            <h2 className="text-base font-semibold text-[#F7F7F5]">
+              3. Orders & Payment Confirmation
+            </h2>
             <p className="mt-2">
-              You represent that you hold rights to all photos, videos, audio recordings, logos, and references uploaded to your order. Delivered final videos are made available for download inside your workspace or via shared delivery link upon approval.
+              Submitting an order brief records your project in your client workspace with the package price fixed at submission. Because automated online checkout is pending integration, payment confirmation, monthly plan arrangements, and applicable refund terms are confirmed directly with {BRAND_CONFIG.name} administration prior to final release.
             </p>
           </div>
 
           <div>
-            <h2 className="text-base font-semibold text-[#F7F7F5]">4. Revisions Policy</h2>
+            <h2 className="text-base font-semibold text-[#F7F7F5]">
+              4. Client Materials & Deliverable Rights
+            </h2>
             <p className="mt-2">
-              Each standard order includes one (1) revision request once the cut reaches Ready for Review status. Revision requests are submitted with written feedback inside your order workspace.
+              You represent and warrant that you own or hold valid permissions for all photos, videos, logos, audio recordings, scripts, and reference links uploaded to your order. Upon full payment confirmation and final approval, you receive commercial usage rights to distribute the delivered video advertisement for your brand&apos;s marketing channels (counsel to verify final IP assignment/licensing terms).
             </p>
           </div>
 
           <div>
-            <h2 className="text-base font-semibold text-[#F7F7F5]">5. Account Access & Security</h2>
+            <h2 className="text-base font-semibold text-[#F7F7F5]">
+              5. Revisions & Final Delivery
+            </h2>
             <p className="mt-2">
-              You are responsible for safeguarding your login credentials. Access to client orders, internal studio operations, and administrative tools is strictly separated and enforced server-side.
+              Each standard order includes one (1) revision request once a cut is marked Ready for Review. Revision feedback is submitted once inside your order page with optional video timestamps. Finished videos are delivered through private signed downloads in your dashboard or via a shared Google Drive link provided by your assigned producer.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="text-base font-semibold text-[#F7F7F5]">
+              6. Disclaimers, Liability & Governing Law
+            </h2>
+            <p className="mt-2">
+              Services are provided on an &ldquo;as-available&rdquo; basis without implied guarantees of advertising performance or return on ad spend. To the fullest extent permitted by applicable law, total liability arising from an order shall not exceed the fee paid for that order. Governing law and dispute resolution venue: [Insert Governing Jurisdiction Prior to Launch]. Questions may be directed to{" "}
+              <span className="text-[#F7F7F5]">{BRAND_CONFIG.contactEmail}</span>.
             </p>
           </div>
         </div>

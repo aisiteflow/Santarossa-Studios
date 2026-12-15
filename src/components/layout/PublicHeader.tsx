@@ -9,6 +9,7 @@ import { BRAND_CONFIG } from "@/config/brand";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { Button } from "@/components/ui/Button";
 import { createClient } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 export function PublicHeader() {
   const pathname = usePathname();
@@ -24,6 +25,7 @@ export function PublicHeader() {
   }, []);
 
   useEffect(() => {
+    if (!isSupabaseConfigured()) return;
     const supabase = createClient();
     let active = true;
     supabase.auth.getUser().then(({ data }: { data: { user: unknown } }) => {
@@ -31,9 +33,11 @@ export function PublicHeader() {
     });
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event: string, session: { user?: unknown } | null) => {
-      if (active) setIsSignedIn(Boolean(session?.user));
-    });
+    } = supabase.auth.onAuthStateChange(
+      (_event: string, session: { user?: unknown } | null) => {
+        if (active) setIsSignedIn(Boolean(session?.user));
+      }
+    );
     return () => {
       active = false;
       subscription.unsubscribe();
@@ -101,7 +105,12 @@ export function PublicHeader() {
             >
               {isSignedIn ? "Dashboard" : "Sign In"}
             </Link>
-            <Button href="/dashboard/new-project" variant="primary-light" size="sm">
+            <Button
+              href="/dashboard/new-project"
+              prefetch={false}
+              variant="primary-light"
+              size="sm"
+            >
               Start a Project
             </Button>
           </div>
@@ -109,6 +118,7 @@ export function PublicHeader() {
           <div className="flex items-center gap-2.5 md:hidden">
             <Button
               href="/dashboard/new-project"
+              prefetch={false}
               variant="primary-light"
               size="sm"
               className="!h-9 !px-3.5 !text-xs"
@@ -171,6 +181,7 @@ export function PublicHeader() {
             <div className="mt-auto flex flex-col gap-3 pb-6" onClick={() => setMobileOpen(false)}>
               <Button
                 href="/dashboard/new-project"
+                prefetch={false}
                 variant="primary-light"
                 size="lg"
                 fullWidth

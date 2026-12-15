@@ -4,9 +4,11 @@ Cinematic AI-powered video advertising agency platform built with **Next.js (App
 
 ---
 
-## 1. Local Setup
+## 1. Environment & Local Setup
 
-1. Copy `.env.example` to `.env.local` and set your Supabase values:
+On Vercel, the official **Supabase integration** injects `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) automatically.
+
+For local development, copy `.env.example` to `.env.local` and set your project values:
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co

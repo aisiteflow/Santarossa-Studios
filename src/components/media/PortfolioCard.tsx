@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import Image from "next/image";
 import { Play } from "lucide-react";
 import type { PortfolioItem } from "@/config/media";
 
@@ -53,11 +54,12 @@ export function PortfolioCard({
         className="relative aspect-[9/16] w-full overflow-hidden rounded-2xl border border-white/10 bg-[#17191D] text-left transition-transform duration-300 ease-out group-hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-[#D6B98C] cursor-pointer"
         aria-label={`Play ${item.title} (${item.category}, ${item.durationLabel})`}
       >
-        <img
+        <Image
           src={item.posterSrc}
           alt={`${item.title} — ${item.category}`}
-          loading="lazy"
-          className={`h-full w-full object-cover transition-opacity duration-300 ${
+          fill
+          sizes="(max-width: 768px) 48vw, 32vw"
+          className={`object-cover transition-opacity duration-300 ${
             isPlayingPreview ? "opacity-0" : "opacity-100"
           }`}
         />
@@ -75,10 +77,8 @@ export function PortfolioCard({
           }`}
         />
 
-        {/* Subtle gradient for legibility */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090A0C]/85 via-transparent to-[#090A0C]/25" />
 
-        {/* Top badges */}
         <div className="absolute inset-x-3 top-3 flex items-center justify-between gap-2">
           <span className="rounded-full border border-white/15 bg-[#090A0C]/65 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[#F7F7F5] backdrop-blur-sm">
             {item.durationLabel}
@@ -90,14 +90,12 @@ export function PortfolioCard({
           )}
         </div>
 
-        {/* Center subtle play indicator */}
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-[#090A0C]/55 text-[#F7F7F5] backdrop-blur-md transition-all duration-300 group-hover:scale-105 group-hover:border-[#D6B98C]/60 group-hover:bg-[#090A0C]/75">
             <Play className="ml-0.5 h-4 w-4 fill-current" />
           </span>
         </div>
 
-        {/* Bottom minimal overlay */}
         <div className="absolute inset-x-3.5 bottom-3.5">
           <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#D6B98C]">
             {item.category}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   PORTFOLIO_CATEGORIES,
@@ -8,7 +9,14 @@ import {
   type PortfolioItem,
 } from "@/config/media";
 import { PortfolioCard } from "@/components/media/PortfolioCard";
-import { VideoViewerModal } from "@/components/media/VideoViewerModal";
+
+const VideoViewerModal = dynamic(
+  () =>
+    import("@/components/media/VideoViewerModal").then(
+      (m) => m.VideoViewerModal
+    ),
+  { ssr: false }
+);
 
 export function PortfolioCatalog() {
   const searchParams = useSearchParams();
@@ -90,12 +98,14 @@ export function PortfolioCatalog() {
         All featured pieces are concept advertisements created by Santarossa Studios to illustrate category direction and finish.
       </p>
 
-      <VideoViewerModal
-        items={filteredItems}
-        activeItem={activeItem}
-        onClose={() => setActiveItem(null)}
-        onSelect={setActiveItem}
-      />
+      {activeItem && (
+        <VideoViewerModal
+          items={filteredItems}
+          activeItem={activeItem}
+          onClose={() => setActiveItem(null)}
+          onSelect={setActiveItem}
+        />
+      )}
     </>
   );
 }

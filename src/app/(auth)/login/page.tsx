@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BrandLogo } from "@/components/brand/BrandLogo";
@@ -191,10 +192,13 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-screen bg-[#090A0C] text-[#F7F7F5] lg:grid-cols-2">
       <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/10 p-10 lg:flex">
-        <img
+        <Image
           src={featured.posterSrc}
           alt={featured.title}
-          className="absolute inset-0 h-full w-full object-cover opacity-35"
+          fill
+          priority
+          sizes="50vw"
+          className="object-cover opacity-35"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#090A0C] via-[#090A0C]/65 to-[#090A0C]/80" />
 

@@ -1,4 +1,5 @@
 import React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { INDUSTRIES_SHOWCASE } from "@/config/media";
@@ -27,7 +28,6 @@ export function IndustriesSection() {
           </div>
         </Reveal>
 
-        {/* Horizontal editorial strip on mobile/tablet, refined 4-col compact editorial cards on wide screens */}
         <div className="mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 lg:grid lg:grid-cols-4 lg:overflow-visible lg:pb-0">
           {INDUSTRIES_SHOWCASE.map((industry) => (
             <Link
@@ -35,11 +35,12 @@ export function IndustriesSection() {
               href={industry.href}
               className="group relative flex h-56 w-56 shrink-0 snap-start flex-col justify-end overflow-hidden rounded-2xl border border-white/10 bg-[#17191D] p-5 transition-colors hover:border-[#D6B98C]/45 lg:h-64 lg:w-auto"
             >
-              <img
+              <Image
                 src={industry.posterSrc}
                 alt={industry.name}
-                loading="lazy"
-                className="absolute inset-0 h-full w-full object-cover opacity-50 transition-transform duration-500 ease-out group-hover:scale-105 group-hover:opacity-65"
+                fill
+                sizes="(max-width: 1024px) 224px, 25vw"
+                className="object-cover opacity-50 transition-transform duration-500 ease-out group-hover:scale-105 group-hover:opacity-65"
               />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090A0C] via-[#090A0C]/55 to-transparent" />
               <div className="relative z-10 flex items-end justify-between gap-2">
