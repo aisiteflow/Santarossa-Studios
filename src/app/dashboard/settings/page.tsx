@@ -20,6 +20,7 @@ export default function ClientSettingsPage() {
   const [preferredLanguage, setPreferredLanguage] = useState(
     profile.preferred_language || "English"
   );
+  const [country, setCountry] = useState(profile.country || "");
   const [marketingConsent, setMarketingConsent] = useState(
     profile.marketing_consent
   );
@@ -37,6 +38,7 @@ export default function ClientSettingsPage() {
           business_name: businessName.trim(),
           website: website.trim(),
           preferred_language: preferredLanguage,
+          country: country.trim(),
           marketing_consent: marketingConsent,
         })
         .eq("id", profile.id);
@@ -122,24 +124,40 @@ export default function ClientSettingsPage() {
             </div>
           </div>
 
-          <div>
-            <label htmlFor="set-lang" className="block text-xs font-medium text-zinc-600">
-              Preferred video language
-            </label>
-            <select
-              id="set-lang"
-              value={preferredLanguage}
-              onChange={(e) => setPreferredLanguage(e.target.value)}
-              className="mt-1.5 w-full max-w-xs rounded-xl border border-black/10 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214]"
-            >
-              {(["English", "Spanish", "French", "Arabic", "Other"] as const).map(
-                (l) => (
-                  <option key={l} value={l}>
-                    {l}
-                  </option>
-                )
-              )}
-            </select>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="set-lang" className="block text-xs font-medium text-zinc-600">
+                Preferred video language
+              </label>
+              <select
+                id="set-lang"
+                value={preferredLanguage}
+                onChange={(e) => setPreferredLanguage(e.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-black/10 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214]"
+              >
+                {(["English", "Spanish", "French", "Arabic", "Other"] as const).map(
+                  (l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  )
+                )}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="set-country" className="block text-xs font-medium text-zinc-600">
+                Country
+              </label>
+              <input
+                id="set-country"
+                type="text"
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                placeholder="United States, Canada, UAE..."
+                className="mt-1.5 w-full rounded-xl border border-black/10 bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111214]"
+              />
+            </div>
           </div>
 
           <div className="border-t border-black/10 pt-5">

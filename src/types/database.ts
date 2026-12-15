@@ -16,6 +16,12 @@ export type RevisionStatus = "open" | "in_progress" | "resolved";
 
 export type PackageId = "30s" | "45s" | "60s";
 
+export type OrderSource = "client" | "gino_personal";
+
+export type PayoutStatus = "sent" | "confirmed" | "disputed";
+
+export type VerifiedPaymentStatus = "verified" | "refunded";
+
 export interface ProfileRow {
   id: string;
   email: string;
@@ -27,6 +33,9 @@ export interface ProfileRow {
   customer_tier: CustomerTier;
   marketing_consent: boolean;
   marketing_consent_updated_at: string | null;
+  country?: string;
+  last_active_at?: string | null;
+  analytics_access_approved?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -56,6 +65,7 @@ export interface OrderRow {
   reference_link: string;
   status: OrderStatus;
   payment_status: PaymentStatus;
+  order_source?: OrderSource;
   revisions_used: number;
   created_at: string;
   updated_at: string;
@@ -137,6 +147,74 @@ export const CUSTOMER_TIER_LABELS: Record<CustomerTier, string> = {
   registered: "Registered",
   paid: "Paid",
   monthly: "Monthly",
+};
+
+export interface ProducerRateCardRow {
+  id: string;
+  order_source: OrderSource;
+  duration_seconds: number;
+  producer_rate_usd: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProducerEarningRow {
+  id: string;
+  order_id: string;
+  producer_id: string;
+  order_number: string;
+  project_name: string;
+  order_source: OrderSource;
+  duration_seconds: number;
+  rate_snapshot_usd: number;
+  earned_at: string;
+  created_at: string;
+}
+
+export interface ProducerPayoutRow {
+  id: string;
+  producer_id: string;
+  recorded_by: string | null;
+  amount_usd: number;
+  payment_method: string;
+  reference_note: string;
+  paid_at: string;
+  status: PayoutStatus;
+  producer_confirmed_at: string | null;
+  producer_note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VerifiedPaymentRow {
+  id: string;
+  order_id: string;
+  client_id: string;
+  amount_usd: number;
+  payment_provider: string;
+  external_reference: string;
+  status: VerifiedPaymentStatus;
+  verified_by: string | null;
+  verified_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export const ORDER_SOURCE_LABELS: Record<OrderSource, string> = {
+  client: "Client Order",
+  gino_personal: "Gino Personal",
+};
+
+export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = {
+  sent: "Awaiting Confirmation",
+  confirmed: "Confirmed",
+  disputed: "Flagged",
+};
+
+export const PRODUCER_FALLBACK_RATES: Record<OrderSource, Record<number, number>> = {
+  client: { 30: 43, 45: 57, 60: 69 },
+  gino_personal: { 30: 33, 45: 42, 60: 59 },
 };
 
 export const REVISION_STATUS_LABELS: Record<RevisionStatus, string> = {

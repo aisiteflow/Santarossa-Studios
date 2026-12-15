@@ -50,7 +50,7 @@ export default function ProducerCompletedPage() {
           title="No completed orders yet"
           description="Completed deliveries assigned to you will appear here."
           actionLabel="View Active Orders"
-          actionHref="/producer"
+          actionHref="/producer/orders"
         />
       ) : (
         <div className="space-y-3">

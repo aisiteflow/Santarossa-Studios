@@ -12,9 +12,11 @@ import { useToast } from "@/context/ToastContext";
 import { createClient } from "@/lib/supabase/client";
 import { formatShortDate } from "@/lib/format";
 import {
+  ORDER_SOURCE_LABELS,
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
   type OrderRow,
+  type OrderSource,
   type OrderStatus,
   type PaymentStatus,
   type ProfileRow,
@@ -64,7 +66,9 @@ export default function AdminOrdersPage() {
 
   const updateOrderField = async (
     order: OrderRow,
-    patch: Partial<Pick<OrderRow, "status" | "payment_status" | "assigned_producer_id">>
+    patch: Partial<
+      Pick<OrderRow, "status" | "payment_status" | "assigned_producer_id" | "order_source">
+    >
   ) => {
     const supabase = createClient();
     const { error } = await supabase.from("orders").update(patch).eq("id", order.id);
@@ -282,6 +286,30 @@ export default function AdminOrdersPage() {
                     (os) => (
                       <option key={os} value={os}>
                         {ORDER_STATUS_LABELS[os]}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-zinc-500">
+                  Order Source
+                </label>
+                <select
+                  aria-label="Order source"
+                  value={activeOrder.order_source || "client"}
+                  onChange={(e) =>
+                    updateOrderField(activeOrder, {
+                      order_source: e.target.value as OrderSource,
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-black/15 bg-white px-2.5 py-2 text-xs font-medium text-[#111214]"
+                >
+                  {(Object.keys(ORDER_SOURCE_LABELS) as OrderSource[]).map(
+                    (src) => (
+                      <option key={src} value={src}>
+                        {ORDER_SOURCE_LABELS[src]}
                       </option>
                     )
                   )}

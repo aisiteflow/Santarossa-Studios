@@ -43,6 +43,9 @@ export async function getServerAuthContext() {
     customer_tier: "registered",
     marketing_consent: Boolean(user.user_metadata?.marketing_consent),
     marketing_consent_updated_at: null,
+    country: "",
+    last_active_at: null,
+    analytics_access_approved: false,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };

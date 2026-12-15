@@ -9,6 +9,7 @@ interface EmptyStateProps {
   actionHref?: string;
   onAction?: () => void;
   theme?: "light" | "dark";
+  icon?: React.ReactNode;
 }
 
 export function EmptyState({
@@ -18,6 +19,7 @@ export function EmptyState({
   actionHref,
   onAction,
   theme = "light",
+  icon,
 }: EmptyStateProps) {
   const isDark = theme === "dark";
   return (
@@ -35,7 +37,7 @@ export function EmptyState({
             : "border-black/10 bg-[#F7F7F5] text-[#111214]"
         }`}
       >
-        <Film className="h-5 w-5" strokeWidth={1.5} />
+        {icon || <Film className="h-5 w-5" strokeWidth={1.5} />}
       </div>
       <h3 className="text-xl font-semibold tracking-tight">{title}</h3>
       {description && (

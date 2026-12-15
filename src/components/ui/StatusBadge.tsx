@@ -96,12 +96,24 @@ export function PaymentStatusBadge({
   );
 }
 
-export function CustomerTierBadge({ tier }: { tier: CustomerTier }) {
+export function CustomerTierBadge({
+  tier,
+  theme = "light",
+}: {
+  tier: CustomerTier;
+  theme?: "light" | "dark";
+}) {
   const style =
     tier === "monthly"
-      ? "bg-[#FBF6EC] text-[#7B5D2E] border-[#D6B98C]/50"
+      ? theme === "dark"
+        ? "bg-[#D6B98C]/15 text-[#D6B98C] border-[#D6B98C]/35"
+        : "bg-[#FBF6EC] text-[#7B5D2E] border-[#D6B98C]/50"
       : tier === "paid"
-      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+      ? theme === "dark"
+        ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
+        : "bg-emerald-50 text-emerald-800 border-emerald-200"
+      : theme === "dark"
+      ? "bg-white/[0.06] text-[#A1A5AC] border-white/10"
       : "bg-zinc-100 text-zinc-700 border-zinc-200";
 
   return (

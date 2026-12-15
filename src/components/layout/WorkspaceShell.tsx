@@ -1,5 +1,7 @@
 "use client";
 
+import { ActivityTracker } from "./ActivityTracker";
+
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -47,8 +49,11 @@ const NAV_BY_ROLE: Record<UserRole, NavItem[]> = {
     { label: "Revenue", href: "/admin/revenue", icon: BarChart3 },
   ],
   producer: [
-    { label: "Assigned Orders", href: "/producer", icon: Clapperboard, matchExact: true },
+    { label: "Overview", href: "/producer", icon: LayoutDashboard, matchExact: true },
+    { label: "Assigned Orders", href: "/producer/orders", icon: Clapperboard },
     { label: "Completed", href: "/producer/completed", icon: CheckCircle2 },
+    { label: "My Earnings", href: "/producer/earnings", icon: BarChart3 },
+    { label: "Client Analytics", href: "/producer/analytics", icon: Users },
   ],
 };
 
@@ -242,6 +247,7 @@ export function WorkspaceShell({
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+          <ActivityTracker />
           {children}
         </main>
       </div>

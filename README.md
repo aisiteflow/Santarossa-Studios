@@ -38,6 +38,9 @@ npm run build
    - Creates `profiles`, `orders`, `order_assets`, `order_deliverables`, `order_revisions`, `notifications`, and `contact_inquiries`.
    - Creates private storage buckets `client-assets` and `order-deliverables`.
    - Applies least-privilege explicit API grants, strict RLS policies, and triggers enforcing server-side pricing, role protection, and the 1-revision limit per order.
+2. Then run the incremental migration `supabase/migrations/20261215000002_producer_earnings_and_analytics.sql` (preserves all existing users, orders, and records):
+   - Adds `country`, `last_active_at`, and `analytics_access_approved` to `profiles`, and `order_source` (`client` | `gino_personal`) to `orders`.
+   - Adds `producer_rate_cards`, `producer_earnings`, `producer_payouts`, and `verified_payments` with strict RLS, automatic completion earnings calculation, duplicate protection, historical rate snapshots, partial payout confirmation (`confirm_producer_payout`), and authenticated activity tracking (`touch_user_activity`).
 2. In **Authentication → URL Configuration**, add your site URL and redirect URLs:
    - `http://localhost:3000/auth/callback`
    - `https://santarossa-studios.vercel.app/auth/callback`
@@ -53,13 +56,13 @@ npm run build
 - **Client Dashboard:** `/dashboard`, `/dashboard/new-project`, `/dashboard/projects`, `/dashboard/projects/[id]`, `/dashboard/downloads`, `/dashboard/settings`
 - **Staff Login Portal (Shortcut `Ctrl+Shift+L`):** `/studio`
 - **Admin Dashboard (Gino):** `/admin`, `/admin/orders`, `/admin/clients`, `/admin/revisions`, `/admin/revenue`
-- **Producer Dashboard (Waqas):** `/producer`, `/producer/orders/[id]`, `/producer/completed`
+- **Producer Dashboard (Waqas):** `/producer` (Overview), `/producer/orders`, `/producer/orders/[id]`, `/producer/completed`, `/producer/earnings`, `/producer/analytics`
 
 ---
 
 ## 4. Remaining Manual Setup / Pending Integrations
 
-- Execute `supabase/migrations/20261215000001_santarossa_schema.sql` and `supabase/seed_staff_roles.sql` in Supabase SQL Editor.
+- Execute `supabase/migrations/20261215000001_santarossa_schema.sql`, `supabase/migrations/20261215000002_producer_earnings_and_analytics.sql`, and `supabase/seed_staff_roles.sql` in Supabase SQL Editor.
 - Configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Vercel Project Settings → Environment Variables.
 - Add production callback URL (`https://<your-domain>/auth/callback`) and Google OAuth credentials in Supabase Authentication settings.
 - Automated payment checkout (Stripe) and automated transactional email delivery (Resend) are not yet connected; orders record in-app and payment statuses are confirmed manually by Admin.

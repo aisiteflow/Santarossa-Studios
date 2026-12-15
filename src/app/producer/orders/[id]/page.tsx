@@ -256,7 +256,7 @@ export default function ProducerOrderDetailPage() {
             Order not found or not assigned to your account.
           </p>
           <div className="mt-4">
-            <Button href="/producer" variant="primary-light">
+            <Button href="/producer/orders" variant="primary-light">
               Back to Assigned Orders
             </Button>
           </div>
@@ -281,7 +281,7 @@ export default function ProducerOrderDetailPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
-            href="/producer"
+            href="/producer/orders"
             className="inline-flex items-center gap-1.5 text-xs text-[#A1A5AC] hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
