@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Instrument_Serif, Manrope } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { BRAND_CONFIG } from "@/config/brand";
 import { ToastProvider } from "@/context/ToastContext";
 import { StaffShortcutListener } from "@/components/layout/StaffShortcutListener";
@@ -70,6 +71,7 @@ export default function RootLayout({
           {children}
           <ToastContainer />
         </ToastProvider>
+        <Analytics />
       </body>
     </html>
   );
