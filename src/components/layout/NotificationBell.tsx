@@ -63,6 +63,8 @@ export function NotificationBell({
       const dest =
         role === "producer"
           ? `/producer/orders/${item.order_id}`
+          : role === "worker"
+          ? `/worker/orders/${item.order_id}`
           : role === "admin"
           ? `/admin/orders`
           : `/dashboard/projects/${item.order_id}`;

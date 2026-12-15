@@ -162,8 +162,17 @@ export default function ProducerOrderDetailPage() {
       pushToast({ title: "Choose a finished MP4/MOV video file first", variant: "warning" });
       return;
     }
-    if (deliveryMode === "drive_link" && !driveUrl.trim().startsWith("https://")) {
-      pushToast({ title: "Enter a valid https:// Google Drive link", variant: "warning" });
+    if (deliveryMode === "upload" && videoFile && videoFile.size > 250 * 1024 * 1024) {
+      pushToast({ title: "Video exceeds the 250 MB upload limit", variant: "warning" });
+      return;
+    }
+    const cleanDriveUrl = driveUrl.trim();
+    if (
+      deliveryMode === "drive_link" &&
+      (!/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,}(\/[^\s]*)?$/i.test(cleanDriveUrl) ||
+        /^https:\/\/(localhost|127\.0\.0\.1)([/:]|$)/i.test(cleanDriveUrl))
+    ) {
+      pushToast({ title: "Enter a valid public https:// Google Drive link", variant: "warning" });
       return;
     }
 
@@ -206,14 +215,18 @@ export default function ProducerOrderDetailPage() {
         return;
       }
 
-      const nextStatus: OrderStatus = markCompleted
-        ? "completed"
-        : "ready_for_review";
+      const nextStatus: OrderStatus =
+        markCompleted && profile.role === "admin" ? "completed" : "ready_for_review";
 
-      await supabase
+      const { error: ordUpdateErr } = await supabase
         .from("orders")
         .update({ status: nextStatus })
         .eq("id", order.id);
+
+      if (ordUpdateErr) {
+        pushToast({ title: ordUpdateErr.message, variant: "warning" });
+        return;
+      }
 
       if (revision && revision.status !== "resolved") {
         await supabase
@@ -577,14 +590,16 @@ export default function ProducerOrderDetailPage() {
                   >
                     {submitting ? "Uploading..." : "Submit for Review"}
                   </Button>
-                  <Button
-                    type="button"
-                    variant="champagne"
-                    disabled={submitting}
-                    onClick={() => handleDeliver(true)}
-                  >
-                    Deliver as Final
-                  </Button>
+                  {profile.role === "admin" && (
+                    <Button
+                      type="button"
+                      variant="champagne"
+                      disabled={submitting}
+                      onClick={() => handleDeliver(true)}
+                    >
+                      Deliver as Final
+                    </Button>
+                  )}
                 </div>
               </div>
 

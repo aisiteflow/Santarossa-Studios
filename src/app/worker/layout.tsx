@@ -1,6 +1,12 @@
+import type { Metadata } from "next";
 import React from "react";
 import { requireRole } from "@/lib/supabase/auth-server";
 import { WorkspaceProfileProvider } from "@/context/ProfileContext";
+
+export const metadata: Metadata = {
+  title: "Worker Queue",
+  robots: { index: false, follow: false },
+};
 
 export default async function WorkerLayout({
   children,

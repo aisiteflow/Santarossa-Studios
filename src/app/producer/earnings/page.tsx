@@ -142,6 +142,12 @@ export default function ProducerEarningsPage() {
       .filter((p) => p.status === "confirmed")
       .reduce((sum, p) => sum + Number(p.amount_usd || 0), 0);
 
+    const disputedPayouts = payouts.filter((p) => p.status === "disputed");
+    const disputedTotal = disputedPayouts.reduce(
+      (sum, p) => sum + Number(p.amount_usd || 0),
+      0
+    );
+
     const outstandingPayments = Math.max(0, totalEarnings - paymentsReceived);
 
     return {
@@ -150,6 +156,8 @@ export default function ProducerEarningsPage() {
       personalDiscountsUsedThisMonth,
       paymentsReceived,
       confirmedReceived,
+      disputedTotal,
+      disputedCount: disputedPayouts.length,
       outstandingPayments,
       completedCount: earnings.length,
     };
@@ -327,7 +335,10 @@ export default function ProducerEarningsPage() {
             {
               label: "Received from Gino",
               value: formatUsd(summary.paymentsReceived),
-              sub: `${formatUsd(summary.confirmedReceived)} confirmed`,
+              sub:
+                summary.disputedCount > 0
+                  ? `${formatUsd(summary.confirmedReceived)} confirmed · ${summary.disputedCount} flagged (${formatUsd(summary.disputedTotal)})`
+                  : `${formatUsd(summary.confirmedReceived)} confirmed`,
             },
             { label: "Outstanding Balance", value: formatUsd(summary.outstandingPayments) },
             { label: "Completed Videos", value: String(summary.completedCount) },

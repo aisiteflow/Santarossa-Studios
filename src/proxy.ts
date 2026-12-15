@@ -71,6 +71,10 @@ export async function proxy(request: NextRequest) {
   }
 
   // Enforce strict role separation on protected routes
+  if (isClientDashboard && role === "worker") {
+    return NextResponse.redirect(new URL("/worker", request.url));
+  }
+
   if (isAdminArea && role !== "admin") {
     return NextResponse.redirect(
       new URL(defaultRouteForRole(role), request.url)

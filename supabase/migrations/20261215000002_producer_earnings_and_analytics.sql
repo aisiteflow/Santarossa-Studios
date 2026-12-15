@@ -1,20 +1,20 @@
 -- =============================================================================
--- Santarossa Studios - Final Incremental Migration 002
--- Roles (client / worker / exclusive producer / admin), Joint Partner Access,
--- Producer Earnings (8/mo Personal Cap), Client Analytics, Activity Tracking,
--- Refund Status Support & Verified Payments
--- Safe for existing production databases: transactional & additive only.
+-- Santarossa Studios - Complete Final Incremental Migration 002
+-- Compatible with Migration 001 | Transactional & Safely Repeatable
+-- Roles: client / worker / exclusive producer (aisiteflow@gmail.com) / admin
+-- Features: Partner Analytics, Producer Earnings (8/mo Gino Personal Cap),
+--           Delegation Preservation, Payouts, Verified Payments, Deliverable
+--           & File Validation, Refunds, Notifications, Activity Tracking & RLS
 -- =============================================================================
 
 begin;
 
--- 1. ADDITIVE SCHEMA EXTENSIONS & ROLE / STATUS CONSTRAINTS --------------------
+-- 1. ADDITIVE SCHEMA EXTENSIONS & CHECK CONSTRAINTS ---------------------------
 
 alter table public.profiles
   add column if not exists country text not null default '',
   add column if not exists last_active_at timestamptz;
 
--- Update profiles.role CHECK constraint to include 'worker'
 do $$
 declare
   v_con text;
@@ -52,7 +52,6 @@ begin
   end if;
 end $$;
 
--- Update orders.payment_status CHECK constraint to support 'refunded'
 do $$
 declare
   v_con text;
@@ -72,7 +71,7 @@ begin
     check (payment_status in ('unpaid', 'pending', 'paid', 'monthly_plan', 'refunded'));
 end $$;
 
--- 2. NULL-SAFE AUTHORIZATION HELPERS & GUARD TRIGGERS --------------------------
+-- 2. NULL-SAFE SECURITY HELPERS (ZERO RLS RECURSION) ---------------------------
 
 create or replace function public.safe_uuid(p_text text)
 returns uuid
@@ -88,6 +87,24 @@ exception
   when invalid_text_representation then
     return null;
 end;
+$$;
+
+create or replace function public.get_exclusive_producer_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, auth
+as $$
+  select p.id
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  where p.role = 'producer'
+    and lower(u.email) = 'aisiteflow@gmail.com'
+    and u.email_confirmed_at is not null
+    and (u.banned_until is null or u.banned_until <= now())
+  order by p.created_at asc
+  limit 1;
 $$;
 
 -- Permanent partner helper: admin OR exclusive verified producer (aisiteflow@gmail.com)
@@ -115,7 +132,7 @@ as $$
   );
 $$;
 
--- Strict worker order scope helper (verified worker assigned to the exact order)
+-- Strict worker order scope helper (verified worker assigned to exact non-cancelled order)
 create or replace function public.is_assigned_worker_for_order(p_order_id uuid)
 returns boolean
 language sql
@@ -141,7 +158,62 @@ as $$
   );
 $$;
 
--- Enforce client role lock + Producer exclusivity (verified aisiteflow@gmail.com only)
+create or replace function public.is_order_client(p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    p_order_id is not null
+    and exists (
+      select 1
+      from public.orders o
+      where o.id = p_order_id
+        and o.client_id = auth.uid()
+    ),
+    false
+  );
+$$;
+
+create or replace function public.has_valid_deliverable(p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, storage
+as $$
+  select coalesce(
+    p_order_id is not null
+    and exists (
+      select 1
+      from public.order_deliverables d
+      where d.order_id = p_order_id
+        and (
+          (
+            d.delivery_type = 'upload'
+            and coalesce(trim(d.storage_path), '') <> ''
+            and exists (
+              select 1
+              from storage.objects so
+              where so.bucket_id = 'order-deliverables'
+                and so.name = d.storage_path
+            )
+          )
+          or (
+            d.delivery_type = 'drive_link'
+            and coalesce(trim(d.external_url), '') ~* '^https://([a-z0-9-]+\.)+[a-z]{2,}(/[^\s]*)?$'
+            and coalesce(trim(d.external_url), '') !~* '^https://(localhost|127\.0\.0\.1)([/:]|$)'
+          )
+        )
+    ),
+    false
+  );
+$$;
+
+-- 3. INTEGRITY & VALIDATION GUARD TRIGGERS -------------------------------------
+
 create or replace function public.guard_profile_role_integrity()
 returns trigger
 language plpgsql
@@ -194,6 +266,92 @@ create trigger trg_profiles_guard_role_integrity
 before insert or update on public.profiles
 for each row execute function public.guard_profile_role_integrity();
 
+create or replace function public.validate_order_asset()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, storage
+as $$
+begin
+  if coalesce(trim(new.storage_path), '') = '' then
+    raise exception 'Asset storage_path is required.';
+  end if;
+
+  if auth.uid() is not null then
+    if not coalesce(
+      (
+        select exists (
+          select 1
+          from storage.objects so
+          where so.bucket_id = 'client-assets'
+            and so.name = new.storage_path
+        )
+      ),
+      false
+    ) then
+      raise exception 'Asset file must be uploaded to private storage before registering.';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_order_assets_validate on public.order_assets;
+create trigger trg_order_assets_validate
+before insert on public.order_assets
+for each row execute function public.validate_order_asset();
+
+create or replace function public.validate_order_deliverable()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, storage
+as $$
+begin
+  if new.delivery_type = 'upload' then
+    new.storage_path := nullif(trim(coalesce(new.storage_path, '')), '');
+    new.external_url := null;
+    if new.storage_path is null then
+      raise exception 'Uploaded deliverables require a valid storage_path.';
+    end if;
+
+    if auth.uid() is not null then
+      if not coalesce(
+        (
+          select exists (
+            select 1
+            from storage.objects so
+            where so.bucket_id = 'order-deliverables'
+              and so.name = new.storage_path
+          )
+        ),
+        false
+      ) then
+        raise exception 'Finished video file must exist in private storage before saving deliverable.';
+      end if;
+    end if;
+  elsif new.delivery_type = 'drive_link' then
+    new.external_url := nullif(trim(coalesce(new.external_url, '')), '');
+    new.storage_path := null;
+    if new.external_url is null
+       or new.external_url !~* '^https://([a-z0-9-]+\.)+[a-z]{2,}(/[^\s]*)?$'
+       or new.external_url ~* '^https://(localhost|127\.0\.0\.1)([/:]|$)' then
+      raise exception 'External delivery link must be a valid public https:// URL.';
+    end if;
+  else
+    raise exception 'Invalid deliverable type.';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_order_deliverables_validate on public.order_deliverables;
+create trigger trg_order_deliverables_validate
+before insert or update on public.order_deliverables
+for each row execute function public.validate_order_deliverable();
+
 create or replace function public.guard_order_source_and_completion()
 returns trigger
 language plpgsql
@@ -209,6 +367,7 @@ declare
   );
   v_is_partner boolean := coalesce(public.is_authorized_partner(), false);
   v_target_is_worker boolean := false;
+  v_has_deliverable boolean := false;
 begin
   if tg_op = 'INSERT' then
     if coalesce(new.order_source, 'client') <> 'client'
@@ -216,9 +375,13 @@ begin
       raise exception 'Only admins may create orders with a custom order_source.';
     end if;
 
-    if new.status = 'completed'
-       and not coalesce(v_is_privileged, false) then
-      raise exception 'Only an admin or client delivery approval can mark an order as completed.';
+    if new.status = 'completed' then
+      if not coalesce(v_is_privileged, false) then
+        raise exception 'Only an admin or client delivery approval can mark an order as completed.';
+      end if;
+      if auth.uid() is not null then
+        raise exception 'New orders cannot be inserted directly as completed without a valid deliverable.';
+      end if;
     end if;
 
     if new.completed_at is not null
@@ -236,10 +399,21 @@ begin
       raise exception 'Only admins may change order_source.';
     end if;
 
-    if new.status = 'completed'
-       and old.status is distinct from 'completed'
-       and not coalesce(v_is_privileged, false) then
-      raise exception 'Only an admin or client delivery approval can mark an order as completed.';
+    if new.status = 'completed' and old.status is distinct from 'completed' then
+      if not coalesce(v_is_privileged, false) then
+        raise exception 'Only an admin or client delivery approval can mark an order as completed.';
+      end if;
+
+      if auth.uid() is not null then
+        v_has_deliverable := coalesce(public.has_valid_deliverable(new.id), false);
+        if not coalesce(v_has_deliverable, false) then
+          raise exception 'Cannot complete order without at least one valid uploaded video or HTTPS delivery link.';
+        end if;
+      end if;
+
+      if new.completed_at is null then
+        new.completed_at := now();
+      end if;
     end if;
 
     if new.completed_at is distinct from old.completed_at
@@ -281,7 +455,7 @@ create trigger trg_orders_guard_source_and_completion
 before insert or update on public.orders
 for each row execute function public.guard_order_source_and_completion();
 
--- 3. PRODUCER RATE CARDS, EARNINGS, PAYOUTS & VERIFIED PAYMENTS ----------------
+-- 4. PRODUCER RATE CARDS, EARNINGS, PAYOUTS & VERIFIED PAYMENTS ----------------
 
 create table if not exists public.producer_rate_cards (
   id uuid primary key default gen_random_uuid(),
@@ -364,7 +538,7 @@ create table if not exists public.verified_payments (
   updated_at timestamptz not null default now()
 );
 
--- 4. INDEXES -------------------------------------------------------------------
+-- 5. INDEXES -------------------------------------------------------------------
 
 create index if not exists idx_profiles_role_created_at
   on public.profiles (role, created_at desc);
@@ -393,7 +567,7 @@ create index if not exists idx_producer_payouts_producer_paid_at
 create index if not exists idx_verified_payments_client_status
   on public.verified_payments (client_id, status);
 
--- 5. WORKFLOW FUNCTIONS, SANITIZED WORKER RPCs & TRIGGERS ----------------------
+-- 6. EARNINGS, PAYMENTS, ORDER WORKFLOW & SANITIZED WORKER RPCs ----------------
 
 create or replace function public.resolve_producer_rate_usd(
   p_rate_tier text,
@@ -431,6 +605,7 @@ as $$
   );
 $$;
 
+-- Preserves producer earnings even when delegated to workers; enforces 8/mo UTC personal cap
 create or replace function public.record_producer_earning_on_completion()
 returns trigger
 language plpgsql
@@ -443,39 +618,39 @@ declare
   v_personal_count integer := 0;
   v_applied_tier text := 'client';
   v_rate numeric(10, 2);
+  v_producer_id uuid;
   v_is_authorized boolean := coalesce(
     (auth.uid() is null)
     or (coalesce(public.current_user_role(), '') = 'admin')
     or (coalesce(current_setting('app.trusted_order_rpc', true), '') = 'true'),
     false
   );
-  v_is_producer boolean := false;
 begin
-  if new.status = 'completed' and new.assigned_producer_id is not null then
+  if new.status = 'completed'
+     and (new.assigned_producer_id is not null or new.assigned_worker_id is not null) then
     if not coalesce(v_is_authorized, false) then
       raise exception 'Unauthorized completion action cannot generate producer earnings.';
     end if;
 
-    v_is_producer := coalesce(
-      (
-        select exists (
-          select 1
-          from public.profiles p
-          where p.id = new.assigned_producer_id
-            and p.role = 'producer'
-        )
-      ),
-      false
-    );
+    if new.assigned_producer_id is not null then
+      select p.id
+      into v_producer_id
+      from public.profiles p
+      where p.id = new.assigned_producer_id
+        and p.role = 'producer';
+    end if;
 
-    if not coalesce(v_is_producer, false) then
+    if v_producer_id is null and new.assigned_worker_id is not null then
+      v_producer_id := public.get_exclusive_producer_id();
+    end if;
+
+    if v_producer_id is null then
       return new;
     end if;
 
     v_earned_at := coalesce(new.completed_at, now());
     v_month_start := date_trunc('month', v_earned_at at time zone 'UTC');
 
-    -- Enforce Gino's personal discounted rate limit of 8 videos per UTC calendar month
     if coalesce(new.order_source, 'client') = 'gino_personal' then
       perform pg_advisory_xact_lock(
         hashtext('gino_personal_quota:' || to_char(v_month_start, 'YYYY-MM'))
@@ -512,7 +687,7 @@ begin
     )
     values (
       new.id,
-      new.assigned_producer_id,
+      v_producer_id,
       new.order_number,
       new.project_name,
       coalesce(new.order_source, 'client'),
@@ -530,7 +705,7 @@ $$;
 
 drop trigger if exists trg_orders_record_producer_earning on public.orders;
 create trigger trg_orders_record_producer_earning
-after insert or update of status, assigned_producer_id on public.orders
+after insert or update of status, assigned_producer_id, assigned_worker_id on public.orders
 for each row execute function public.record_producer_earning_on_completion();
 
 create or replace function public.sync_verified_payment_on_order_paid()
@@ -607,7 +782,8 @@ begin
 
   select * into v_row
   from public.producer_payouts
-  where id = p_payout_id;
+  where id = p_payout_id
+  for update;
 
   if not found then
     raise exception 'Payout record not found.';
@@ -626,6 +802,234 @@ begin
   returning * into v_row;
 
   return v_row;
+end;
+$$;
+
+-- Hardened Migration 001 workflow RPCs (1-revision limit, valid deliverable gate & notifications)
+create or replace function public.request_single_revision(
+  p_order_id uuid,
+  p_feedback text,
+  p_timestamp_code text default ''
+)
+returns public.order_revisions
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order public.orders;
+  v_rev public.order_revisions;
+  v_admin record;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.';
+  end if;
+
+  if length(trim(coalesce(p_feedback, ''))) < 3 then
+    raise exception 'Please describe the revision you need.';
+  end if;
+
+  select * into v_order
+  from public.orders
+  where id = p_order_id
+  for update;
+
+  if not found then
+    raise exception 'Order not found.';
+  end if;
+
+  if v_order.client_id <> auth.uid() then
+    raise exception 'Only the order owner can request a revision.';
+  end if;
+
+  if v_order.status <> 'ready_for_review' then
+    raise exception 'Revisions can only be requested when the order is Ready for Review.';
+  end if;
+
+  if not coalesce(public.has_valid_deliverable(p_order_id), false) then
+    raise exception 'No video preview is attached to this order yet.';
+  end if;
+
+  if v_order.revisions_used >= 1 then
+    raise exception 'The included revision for this order has already been used.';
+  end if;
+
+  insert into public.order_revisions (order_id, client_id, feedback, timestamp_code)
+  values (p_order_id, auth.uid(), trim(p_feedback), trim(coalesce(p_timestamp_code, '')))
+  returning * into v_rev;
+
+  perform set_config('app.trusted_order_rpc', 'true', true);
+  update public.orders
+  set status = 'revision_requested',
+      revisions_used = 1,
+      updated_at = now()
+  where id = p_order_id;
+  perform set_config('app.trusted_order_rpc', '', true);
+
+  if v_order.assigned_producer_id is not null then
+    insert into public.notifications (recipient_id, order_id, title, body)
+    values (
+      v_order.assigned_producer_id,
+      p_order_id,
+      'Revision requested',
+      v_order.order_number || ': ' || left(trim(p_feedback), 120)
+    );
+  end if;
+
+  if v_order.assigned_worker_id is not null
+     and v_order.assigned_worker_id is distinct from v_order.assigned_producer_id then
+    insert into public.notifications (recipient_id, order_id, title, body)
+    values (
+      v_order.assigned_worker_id,
+      p_order_id,
+      'Revision requested',
+      v_order.order_number || ': ' || left(trim(p_feedback), 120)
+    );
+  end if;
+
+  for v_admin in select id from public.profiles where role = 'admin' loop
+    insert into public.notifications (recipient_id, order_id, title, body)
+    values (
+      v_admin.id,
+      p_order_id,
+      'Client revision submitted',
+      v_order.order_number || ' (' || v_order.project_name || ') requested 1 revision.'
+    );
+  end loop;
+
+  return v_rev;
+end;
+$$;
+
+create or replace function public.approve_order_delivery(p_order_id uuid)
+returns public.orders
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order public.orders;
+  v_latest_id uuid;
+  v_admin record;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.';
+  end if;
+
+  select * into v_order
+  from public.orders
+  where id = p_order_id
+  for update;
+
+  if not found then
+    raise exception 'Order not found.';
+  end if;
+
+  if v_order.client_id <> auth.uid() then
+    raise exception 'Only the order owner can approve delivery.';
+  end if;
+
+  if v_order.status <> 'ready_for_review' then
+    raise exception 'Order must be Ready for Review before approval.';
+  end if;
+
+  if not coalesce(public.has_valid_deliverable(p_order_id), false) then
+    raise exception 'Cannot approve delivery until a valid video file or HTTPS link is attached.';
+  end if;
+
+  select id into v_latest_id
+  from public.order_deliverables
+  where order_id = p_order_id
+  order by version_number desc, created_at desc
+  limit 1;
+
+  if v_latest_id is not null then
+    update public.order_deliverables
+    set is_final = true
+    where id = v_latest_id;
+  end if;
+
+  perform set_config('app.trusted_order_rpc', 'true', true);
+  update public.orders
+  set status = 'completed',
+      completed_at = now(),
+      updated_at = now()
+  where id = p_order_id
+  returning * into v_order;
+  perform set_config('app.trusted_order_rpc', '', true);
+
+  if v_order.assigned_producer_id is not null then
+    insert into public.notifications (recipient_id, order_id, title, body)
+    values (
+      v_order.assigned_producer_id,
+      p_order_id,
+      'Client approved final delivery',
+      v_order.order_number || ' (' || v_order.project_name || ') is now completed.'
+    );
+  end if;
+
+  if v_order.assigned_worker_id is not null
+     and v_order.assigned_worker_id is distinct from v_order.assigned_producer_id then
+    insert into public.notifications (recipient_id, order_id, title, body)
+    values (
+      v_order.assigned_worker_id,
+      p_order_id,
+      'Assigned order completed',
+      v_order.order_number || ' (' || v_order.project_name || ') was approved and completed.'
+    );
+  end if;
+
+  for v_admin in select id from public.profiles where role = 'admin' loop
+    insert into public.notifications (recipient_id, order_id, title, body)
+    values (
+      v_admin.id,
+      p_order_id,
+      'Order completed',
+      v_order.order_number || ' (' || v_order.project_name || ') was approved by client.'
+    );
+  end loop;
+
+  return v_order;
+end;
+$$;
+
+create or replace function public.notify_client_order_update(
+  p_order_id uuid,
+  p_title text,
+  p_body text default ''
+)
+returns public.notifications
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order public.orders;
+  v_notif public.notifications;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.';
+  end if;
+
+  if not coalesce(public.is_authorized_partner(), false) then
+    raise exception 'Only authorized partners may notify clients directly.';
+  end if;
+
+  select * into v_order from public.orders where id = p_order_id;
+  if not found then
+    raise exception 'Order not found.';
+  end if;
+
+  insert into public.notifications (recipient_id, order_id, title, body)
+  values (
+    v_order.client_id,
+    p_order_id,
+    coalesce(nullif(trim(p_title), ''), 'Order update'),
+    trim(coalesce(p_body, ''))
+  )
+  returning * into v_notif;
+
+  return v_notif;
 end;
 $$;
 
@@ -655,7 +1059,7 @@ begin
 end;
 $$;
 
--- Sanitized worker RPCs: strictly exclude pricing, payment_status, order_source & client PII
+-- Sanitized worker RPCs: zero access to pricing, payments, or client contact PII
 create or replace function public.get_worker_orders()
 returns table (
   id uuid,
@@ -888,7 +1292,7 @@ create or replace function public.worker_submit_deliverable(
 returns public.order_deliverables
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, storage
 as $$
 declare
   v_uid uuid := auth.uid();
@@ -919,13 +1323,28 @@ begin
 
   if p_delivery_type = 'upload' then
     if coalesce(trim(p_storage_path), '') = ''
-       or p_storage_path not like ('worker/' || p_order_id::text || '/%') then
+       or trim(p_storage_path) not like ('worker/' || p_order_id::text || '/%') then
       raise exception 'Invalid worker upload storage path.';
+    end if;
+
+    if not coalesce(
+      (
+        select exists (
+          select 1
+          from storage.objects so
+          where so.bucket_id = 'order-deliverables'
+            and so.name = trim(p_storage_path)
+        )
+      ),
+      false
+    ) then
+      raise exception 'Uploaded deliverable video does not exist in storage.';
     end if;
   elsif p_delivery_type = 'drive_link' then
     if coalesce(trim(p_external_url), '') = ''
-       or trim(p_external_url) !~* '^https://' then
-      raise exception 'External delivery link must use https://.';
+       or trim(p_external_url) !~* '^https://([a-z0-9-]+\.)+[a-z]{2,}(/[^\s]*)?$'
+       or trim(p_external_url) ~* '^https://(localhost|127\.0\.0\.1)([/:]|$)' then
+      raise exception 'External delivery link must be a valid public https:// URL.';
     end if;
   else
     raise exception 'Invalid delivery type.';
@@ -997,7 +1416,6 @@ begin
 end;
 $$;
 
--- Partner helpers for delegating orders to workers
 create or replace function public.list_workers()
 returns table (
   id uuid,
@@ -1025,6 +1443,7 @@ begin
 end;
 $$;
 
+-- Preserves exclusive producer ownership/earnings when delegating orders to workers
 create or replace function public.assign_order_worker(
   p_order_id uuid,
   p_worker_id uuid
@@ -1037,6 +1456,7 @@ as $$
 declare
   v_order public.orders;
   v_target_ok boolean := false;
+  v_exclusive_producer uuid;
 begin
   if not coalesce(public.is_authorized_partner(), false) then
     raise exception 'Only authorized partners may assign workers.';
@@ -1069,9 +1489,15 @@ begin
     end if;
   end if;
 
+  v_exclusive_producer := coalesce(v_order.assigned_producer_id, public.get_exclusive_producer_id());
+
   perform set_config('app.trusted_order_rpc', 'true', true);
   update public.orders
      set assigned_worker_id = p_worker_id,
+         assigned_producer_id = case
+           when p_worker_id is not null and assigned_producer_id is null then v_exclusive_producer
+           else assigned_producer_id
+         end,
          updated_at = now()
    where id = p_order_id;
   perform set_config('app.trusted_order_rpc', '', true);
@@ -1088,7 +1514,7 @@ begin
 end;
 $$;
 
--- 6. LEAST-PRIVILEGE GRANTS & ROW LEVEL SECURITY -------------------------------
+-- 7. LEAST-PRIVILEGE GRANTS & UNIFIED RLS POLICIES -----------------------------
 
 revoke all on public.producer_rate_cards from public, anon, authenticated;
 revoke all on public.producer_earnings from public, anon, authenticated;
@@ -1103,8 +1529,11 @@ grant select, insert, update, delete on public.verified_payments to authenticate
 drop function if exists public.is_approved_analytics_staff();
 
 revoke all on function public.safe_uuid(text) from public, anon;
+revoke all on function public.get_exclusive_producer_id() from public, anon, authenticated;
 revoke all on function public.is_authorized_partner() from public, anon;
 revoke all on function public.is_assigned_worker_for_order(uuid) from public, anon;
+revoke all on function public.is_order_client(uuid) from public, anon;
+revoke all on function public.has_valid_deliverable(uuid) from public, anon, authenticated;
 revoke all on function public.resolve_producer_rate_usd(text, integer) from public, anon, authenticated;
 revoke all on function public.confirm_producer_payout(uuid, text, text) from public, anon;
 revoke all on function public.touch_user_activity(text) from public, anon;
@@ -1119,6 +1548,7 @@ revoke all on function public.assign_order_worker(uuid, uuid) from public, anon;
 grant execute on function public.safe_uuid(text) to authenticated;
 grant execute on function public.is_authorized_partner() to authenticated;
 grant execute on function public.is_assigned_worker_for_order(uuid) to authenticated;
+grant execute on function public.is_order_client(uuid) to authenticated;
 grant execute on function public.confirm_producer_payout(uuid, text, text) to authenticated;
 grant execute on function public.touch_user_activity(text) to authenticated;
 grant execute on function public.get_worker_orders() to authenticated;
@@ -1134,7 +1564,7 @@ alter table public.producer_earnings enable row level security;
 alter table public.producer_payouts enable row level security;
 alter table public.verified_payments enable row level security;
 
--- Rate cards: permanent partner read access; admin manage. Clients & workers get 0 rows.
+-- Rate cards: partners read only; admin manages. Clients & workers get 0 rows.
 drop policy if exists producer_rate_cards_staff_select on public.producer_rate_cards;
 drop policy if exists producer_rate_cards_partner_select on public.producer_rate_cards;
 create policy producer_rate_cards_partner_select
@@ -1206,24 +1636,39 @@ to authenticated
 using (coalesce(public.current_user_role(), '') = 'admin')
 with check (coalesce(public.current_user_role(), '') = 'admin');
 
--- Partner transparency policies for client analytics & order visibility (workers get 0 extra rows)
+-- Unified non-recursive policies on core tables (preserve Migration 001 boundaries + partner visibility)
 drop policy if exists profiles_approved_analytics_select_policy on public.profiles;
 drop policy if exists profiles_partner_select_policy on public.profiles;
-create policy profiles_partner_select_policy
+drop policy if exists "profiles_select_policy" on public.profiles;
+create policy "profiles_select_policy"
 on public.profiles
 for select
 to authenticated
-using (coalesce(public.is_authorized_partner(), false));
+using (
+  id = auth.uid()
+  or coalesce(public.is_authorized_partner(), false)
+);
 
 drop policy if exists orders_approved_analytics_select_policy on public.orders;
 drop policy if exists orders_partner_select_policy on public.orders;
-create policy orders_partner_select_policy
+drop policy if exists "orders_select_policy" on public.orders;
+create policy "orders_select_policy"
 on public.orders
 for select
 to authenticated
-using (coalesce(public.is_authorized_partner(), false));
+using (
+  client_id = auth.uid()
+  or coalesce(public.is_authorized_partner(), false)
+);
 
--- Allow assigned workers to read required order_assets & order_deliverables for their assigned orders only
+drop policy if exists "orders_update_policy" on public.orders;
+create policy "orders_update_policy"
+on public.orders
+for update
+to authenticated
+using (coalesce(public.is_authorized_partner(), false))
+with check (coalesce(public.is_authorized_partner(), false));
+
 drop policy if exists "order_assets_select_policy" on public.order_assets;
 create policy "order_assets_select_policy"
 on public.order_assets
@@ -1231,16 +1676,8 @@ for select
 to authenticated
 using (
   coalesce(public.is_authorized_partner(), false)
+  or coalesce(public.is_order_client(order_assets.order_id), false)
   or coalesce(public.is_assigned_worker_for_order(order_assets.order_id), false)
-  or coalesce(
-    exists (
-      select 1
-      from public.orders o
-      where o.id = order_assets.order_id
-        and (o.client_id = auth.uid() or o.assigned_producer_id = auth.uid())
-    ),
-    false
-  )
 );
 
 drop policy if exists "order_deliverables_select_policy" on public.order_deliverables;
@@ -1250,19 +1687,47 @@ for select
 to authenticated
 using (
   coalesce(public.is_authorized_partner(), false)
+  or coalesce(public.is_order_client(order_deliverables.order_id), false)
   or coalesce(public.is_assigned_worker_for_order(order_deliverables.order_id), false)
-  or coalesce(
-    exists (
-      select 1
-      from public.orders o
-      where o.id = order_deliverables.order_id
-        and (o.client_id = auth.uid() or o.assigned_producer_id = auth.uid())
-    ),
-    false
-  )
 );
 
--- Storage RLS updates so assigned workers can download client-assets and upload/view order-deliverables
+drop policy if exists "order_deliverables_insert_policy" on public.order_deliverables;
+create policy "order_deliverables_insert_policy"
+on public.order_deliverables
+for insert
+to authenticated
+with check (
+  uploaded_by = auth.uid()
+  and coalesce(public.is_authorized_partner(), false)
+);
+
+drop policy if exists "order_deliverables_update_policy" on public.order_deliverables;
+create policy "order_deliverables_update_policy"
+on public.order_deliverables
+for update
+to authenticated
+using (coalesce(public.is_authorized_partner(), false))
+with check (coalesce(public.is_authorized_partner(), false));
+
+drop policy if exists "order_revisions_select_policy" on public.order_revisions;
+create policy "order_revisions_select_policy"
+on public.order_revisions
+for select
+to authenticated
+using (
+  client_id = auth.uid()
+  or coalesce(public.is_authorized_partner(), false)
+);
+
+drop policy if exists "order_revisions_update_policy" on public.order_revisions;
+create policy "order_revisions_update_policy"
+on public.order_revisions
+for update
+to authenticated
+using (coalesce(public.is_authorized_partner(), false))
+with check (coalesce(public.is_authorized_partner(), false));
+
+-- Storage RLS updates (no recursion, assigned worker download/upload, client download own order deliverables)
 drop policy if exists "client_assets_select" on storage.objects;
 create policy "client_assets_select"
 on storage.objects
@@ -1275,15 +1740,6 @@ using (
     or coalesce(public.is_authorized_partner(), false)
     or coalesce(
       public.is_assigned_worker_for_order(public.safe_uuid((storage.foldername(name))[2])),
-      false
-    )
-    or coalesce(
-      exists (
-        select 1
-        from public.orders o
-        where o.id = public.safe_uuid((storage.foldername(name))[2])
-          and o.assigned_producer_id = auth.uid()
-      ),
       false
     )
   )
@@ -1305,15 +1761,6 @@ with check (
         false
       )
     )
-    or coalesce(
-      exists (
-        select 1
-        from public.orders o
-        where o.id = public.safe_uuid((storage.foldername(name))[2])
-          and o.assigned_producer_id = auth.uid()
-      ),
-      false
-    )
   )
 );
 
@@ -1326,30 +1773,24 @@ using (
   bucket_id = 'order-deliverables'
   and (
     (storage.foldername(name))[1] = auth.uid()::text
+    or coalesce(public.is_order_client(public.safe_uuid((storage.foldername(name))[2])), false)
     or coalesce(public.is_authorized_partner(), false)
     or coalesce(
       public.is_assigned_worker_for_order(public.safe_uuid((storage.foldername(name))[2])),
       false
     )
-    or coalesce(
-      exists (
-        select 1
-        from public.orders o
-        where o.id = public.safe_uuid((storage.foldername(name))[2])
-          and (o.client_id = auth.uid() or o.assigned_producer_id = auth.uid())
-      ),
-      false
-    )
   )
 );
 
--- 7. SAFE BACKFILLS (PRESERVES ALL EXISTING USERS, ROLES & RECORDS) ------------
+-- 8. SAFE IDEMPOTENT BACKFILLS (PRESERVES ALL EXISTING USERS & RECORDS) ---------
 
--- Idempotently backfill earnings respecting the 8-video/month Gino personal cap
 with ranked_orders as (
   select
     o.id as order_id,
-    o.assigned_producer_id as producer_id,
+    coalesce(
+      case when p.role = 'producer' then p.id else null end,
+      case when o.assigned_worker_id is not null then public.get_exclusive_producer_id() else null end
+    ) as producer_id,
     o.order_number,
     o.project_name,
     coalesce(o.order_source, 'client') as order_source,
@@ -1362,10 +1803,12 @@ with ranked_orders as (
       order by coalesce(o.completed_at, o.updated_at, o.created_at) asc, o.id asc
     ) as monthly_source_rank
   from public.orders o
-  join public.profiles p on p.id = o.assigned_producer_id
+  left join public.profiles p on p.id = o.assigned_producer_id
   where o.status = 'completed'
-    and o.assigned_producer_id is not null
-    and p.role = 'producer'
+    and (
+      p.role = 'producer'
+      or o.assigned_worker_id is not null
+    )
 ),
 resolved_orders as (
   select
@@ -1381,6 +1824,7 @@ resolved_orders as (
     r.duration_seconds,
     r.earned_at
   from ranked_orders r
+  where r.producer_id is not null
 )
 insert into public.producer_earnings (
   order_id,
@@ -1406,7 +1850,6 @@ select
 from resolved_orders ro
 on conflict (order_id) do nothing;
 
--- Idempotently backfill verified payments for any already-paid or refunded orders
 insert into public.verified_payments (
   order_id,
   client_id,
@@ -1426,7 +1869,7 @@ from public.orders o
 where o.payment_status in ('paid', 'refunded')
 on conflict (order_id) do nothing;
 
--- 8. REALTIME PUBLICATION ------------------------------------------------------
+-- 9. REALTIME PUBLICATION ------------------------------------------------------
 
 do $$
 declare

@@ -40,7 +40,7 @@ export default function ProducerAssignedOrdersPage() {
     let dbQuery = supabase
       .from("orders")
       .select(
-        "id, order_number, client_id, assigned_producer_id, project_name, business_name, category, package_id, duration_seconds, format, request_additional_formats, language, idea_description, no_script_need_creation, storyline_or_script, creative_style, music_option, voiceover_option, call_to_action, special_instructions, reference_link, status, payment_status, order_source, revisions_used, created_at, updated_at, completed_at"
+        "id, order_number, client_id, assigned_producer_id, assigned_worker_id, project_name, business_name, category, package_id, duration_seconds, format, request_additional_formats, language, idea_description, no_script_need_creation, storyline_or_script, creative_style, music_option, voiceover_option, call_to_action, special_instructions, reference_link, status, payment_status, order_source, revisions_used, created_at, updated_at, completed_at"
       )
       .neq("status", "cancelled")
       .order("updated_at", { ascending: false });
@@ -166,6 +166,11 @@ export default function ProducerAssignedOrdersPage() {
                       >
                         {ORDER_SOURCE_LABELS[source]}
                       </span>
+                      {ord.assigned_worker_id && (
+                        <span className="rounded-full border border-sky-400/30 bg-sky-400/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-300">
+                          Delegated to Worker
+                        </span>
+                      )}
                     </div>
                     <h2 className="text-base font-semibold text-[#F7F7F5]">
                       {ord.project_name}

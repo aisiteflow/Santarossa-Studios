@@ -97,6 +97,20 @@ export default function AdminRevenuePage() {
     }
   };
 
+  const handleRemoveDisputedPayout = async (payoutId: string) => {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("producer_payouts")
+      .delete()
+      .eq("id", payoutId);
+    if (error) {
+      pushToast({ title: error.message, variant: "warning" });
+      return;
+    }
+    pushToast({ title: "Flagged payout removed", variant: "success" });
+    await loadData();
+  };
+
   const totalEarnedByProducer = earnings.reduce(
     (sum, item) => sum + Number(item.rate_snapshot_usd || 0),
     0
@@ -112,9 +126,11 @@ export default function AdminRevenuePage() {
   const pendingOrders = orders.filter(
     (o) => o.payment_status === "unpaid" || o.payment_status === "pending"
   );
+  const refundedOrders = orders.filter((o) => o.payment_status === "refunded");
 
   const paidTotal = paidOrders.reduce((s, o) => s + o.price_usd, 0);
   const pendingTotal = pendingOrders.reduce((s, o) => s + o.price_usd, 0);
+  const refundedTotal = refundedOrders.reduce((s, o) => s + o.price_usd, 0);
 
   return (
     <WorkspaceShell role="admin" profile={profile} pageTitle="Revenue">
@@ -122,7 +138,7 @@ export default function AdminRevenuePage() {
         <Skeleton className="h-64 rounded-2xl" />
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-black/10 bg-white p-6">
               <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
                 Confirmed Paid Revenue
@@ -137,6 +153,17 @@ export default function AdminRevenuePage() {
               </p>
               <p className="mt-2 text-3xl font-semibold text-[#111214]">
                 ${pendingTotal} USD
+              </p>
+            </div>
+            <div className="rounded-2xl border border-black/10 bg-white p-6">
+              <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
+                Refunded
+              </p>
+              <p className="mt-2 text-3xl font-semibold text-red-700">
+                ${refundedTotal} USD
+              </p>
+              <p className="mt-1 text-xs text-zinc-500">
+                {refundedOrders.length} refunded order{refundedOrders.length === 1 ? "" : "s"}
               </p>
             </div>
             <div className="rounded-2xl border border-black/10 bg-white p-6">
@@ -308,18 +335,34 @@ export default function AdminRevenuePage() {
                           {formatShortDate(p.paid_at)}
                           {p.reference_note ? ` · ${p.reference_note}` : ""}
                         </p>
+                        {p.producer_note && (
+                          <p className="mt-1 text-[11px] text-zinc-700">
+                            Producer note: {p.producer_note}
+                          </p>
+                        )}
                       </div>
-                      <span
-                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                          p.status === "confirmed"
-                            ? "bg-emerald-500/15 text-emerald-700"
-                            : p.status === "disputed"
-                            ? "bg-red-500/15 text-red-700"
-                            : "bg-amber-500/15 text-amber-800"
-                        }`}
-                      >
-                        {PAYOUT_STATUS_LABELS[p.status]}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                            p.status === "confirmed"
+                              ? "bg-emerald-500/15 text-emerald-700"
+                              : p.status === "disputed"
+                              ? "bg-red-500/15 text-red-700"
+                              : "bg-amber-500/15 text-amber-800"
+                          }`}
+                        >
+                          {PAYOUT_STATUS_LABELS[p.status]}
+                        </span>
+                        {p.status === "disputed" && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveDisputedPayout(p.id)}
+                            className="text-[11px] font-medium text-red-700 hover:underline cursor-pointer"
+                          >
+                            Remove Disputed
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}
