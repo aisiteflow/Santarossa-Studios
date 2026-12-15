@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BarChart3, CheckCircle2, Clapperboard, Users } from "lucide-react";
+import { ArrowRight, BarChart3, Clapperboard, Users } from "lucide-react";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -108,9 +108,6 @@ export default function ProducerOverviewPage() {
     [orders]
   );
 
-  const canViewAnalytics =
-    profile.role === "admin" || Boolean(profile.analytics_access_approved);
-
   return (
     <WorkspaceShell role="producer" profile={profile} pageTitle="Producer Overview">
       <div className="space-y-8">
@@ -196,24 +193,18 @@ export default function ProducerOverviewPage() {
           </Link>
 
           <Link
-            href={canViewAnalytics ? "/producer/analytics" : "/producer/completed"}
+            href="/producer/analytics"
             className="group rounded-2xl border border-white/10 bg-[#111317] p-5 transition hover:border-white/25"
           >
             <div className="flex items-center justify-between">
-              {canViewAnalytics ? (
-                <Users className="h-5 w-5 text-[#D6B98C]" />
-              ) : (
-                <CheckCircle2 className="h-5 w-5 text-[#D6B98C]" />
-              )}
+              <Users className="h-5 w-5 text-[#D6B98C]" />
               <ArrowRight className="h-4 w-4 text-[#A1A5AC] transition group-hover:translate-x-0.5 group-hover:text-[#F7F7F5]" />
             </div>
             <h2 className="mt-4 text-base font-semibold text-[#F7F7F5]">
-              {canViewAnalytics ? "Client Analytics" : "Completed Deliveries"}
+              Client Analytics
             </h2>
             <p className="mt-1 text-xs text-[#A1A5AC]">
-              {canViewAnalytics
-                ? "Monitor registered clients, active sessions, and verified spend."
-                : "Inspect completed productions and final video deliverables."}
+              Monitor registered clients, active sessions, and verified spend.
             </p>
           </Link>
         </div>

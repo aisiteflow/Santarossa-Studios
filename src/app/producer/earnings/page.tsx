@@ -118,6 +118,7 @@ export default function ProducerEarningsPage() {
   const summary = useMemo(() => {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const utcMonthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
 
     const totalEarnings = earnings.reduce(
       (sum, row) => sum + Number(row.rate_snapshot_usd || 0),
@@ -126,6 +127,12 @@ export default function ProducerEarningsPage() {
     const thisMonthEarnings = earnings
       .filter((row) => new Date(row.earned_at).getTime() >= monthStart)
       .reduce((sum, row) => sum + Number(row.rate_snapshot_usd || 0), 0);
+
+    const personalDiscountsUsedThisMonth = earnings.filter(
+      (row) =>
+        new Date(row.earned_at).getTime() >= utcMonthStart &&
+        (row.applied_rate_tier || row.order_source) === "gino_personal"
+    ).length;
 
     const paymentsReceived = payouts
       .filter((p) => p.status !== "disputed")
@@ -140,6 +147,7 @@ export default function ProducerEarningsPage() {
     return {
       totalEarnings,
       thisMonthEarnings,
+      personalDiscountsUsedThisMonth,
       paymentsReceived,
       confirmedReceived,
       outstandingPayments,
@@ -179,7 +187,7 @@ export default function ProducerEarningsPage() {
       const target = bucketMap.get(key);
       if (!target) continue;
       const amt = Number(item.rate_snapshot_usd || 0);
-      if (item.order_source === "gino_personal") {
+      if ((item.applied_rate_tier || item.order_source) === "gino_personal") {
         target.personalTotal += amt;
       } else {
         target.clientTotal += amt;
@@ -291,14 +299,17 @@ export default function ProducerEarningsPage() {
               </strong>
             </span>
             <span className="rounded-full border border-[#D6B98C]/30 bg-[#111317] px-3 py-1.5">
-              Gino Personal:{" "}
+              Gino Personal (8/mo):{" "}
               <strong className="text-[#D6B98C]">
                 {ginoRates.length > 0
                   ? ginoRates
                       .map((r) => `${r.duration_seconds}s $${Number(r.producer_rate_usd)}`)
                       .join(" · ")
                   : "30s $33 · 45s $42 · 60s $59"}
-              </strong>
+              </strong>{" "}
+              <span className="text-[#A1A5AC]">
+                · {Math.min(8, summary.personalDiscountsUsedThisMonth)}/8 used this month
+              </span>
             </span>
           </div>
         </div>
@@ -510,7 +521,13 @@ export default function ProducerEarningsPage() {
                             </p>
                           </td>
                           <td className="px-4 py-3.5 text-xs text-[#A1A5AC]">
-                            {ORDER_SOURCE_LABELS[row.order_source]}
+                            <span>{ORDER_SOURCE_LABELS[row.order_source]}</span>
+                            {row.order_source === "gino_personal" &&
+                              row.applied_rate_tier === "client" && (
+                                <span className="mt-0.5 block text-[10px] text-[#D6B98C]">
+                                  Standard rate (8/mo limit reached)
+                                </span>
+                              )}
                           </td>
                           <td className="px-4 py-3.5 text-xs text-[#F7F7F5]">
                             {row.duration_seconds}s

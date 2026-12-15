@@ -65,7 +65,7 @@ interface EnrichedCustomer {
 export default function ProducerClientAnalyticsPage() {
   const profile = useWorkspaceProfile();
   const isAuthorized =
-    profile.role === "admin" || Boolean(profile.analytics_access_approved);
+    profile.role === "admin" || profile.role === "producer";
 
   const [clients, setClients] = useState<ProfileRow[]>([]);
   const [orders, setOrders] = useState<OrderRow[]>([]);
@@ -315,8 +315,8 @@ export default function ProducerClientAnalyticsPage() {
         <EmptyState
           theme="dark"
           icon={<ShieldAlert className="h-5 w-5" />}
-          title="Analytics access requires admin approval"
-          description="Personal customer records are restricted to authorized staff accounts approved by Gino."
+          title="Partner Access Required"
+          description="Customer analytics is restricted to authorized business partners."
           actionLabel="Back to Overview"
           actionHref="/producer"
         />
@@ -331,7 +331,7 @@ export default function ProducerClientAnalyticsPage() {
           <div>
             <div className="flex items-center gap-2.5">
               <p className="text-xs font-medium uppercase tracking-[0.2em] text-[#D6B98C]">
-                Staff Analytics
+                Partner Analytics
               </p>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />

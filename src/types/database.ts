@@ -10,7 +10,12 @@ export type OrderStatus =
   | "completed"
   | "cancelled";
 
-export type PaymentStatus = "unpaid" | "pending" | "paid" | "monthly_plan";
+export type PaymentStatus =
+  | "unpaid"
+  | "pending"
+  | "paid"
+  | "monthly_plan"
+  | "refunded";
 
 export type RevisionStatus = "open" | "in_progress" | "resolved";
 
@@ -35,7 +40,6 @@ export interface ProfileRow {
   marketing_consent_updated_at: string | null;
   country?: string;
   last_active_at?: string | null;
-  analytics_access_approved?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -141,6 +145,7 @@ export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   pending: "Pending",
   paid: "Paid",
   monthly_plan: "Monthly Plan",
+  refunded: "Refunded",
 };
 
 export const CUSTOMER_TIER_LABELS: Record<CustomerTier, string> = {
@@ -166,6 +171,7 @@ export interface ProducerEarningRow {
   order_number: string;
   project_name: string;
   order_source: OrderSource;
+  applied_rate_tier?: OrderSource;
   duration_seconds: number;
   rate_snapshot_usd: number;
   earned_at: string;

@@ -75,6 +75,7 @@ export function PaymentStatusBadge({
 }) {
   const paid = status === "paid" || status === "monthly_plan";
   const pending = status === "pending";
+  const refunded = status === "refunded";
   const style = paid
     ? theme === "dark"
       ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
@@ -83,6 +84,10 @@ export function PaymentStatusBadge({
     ? theme === "dark"
       ? "bg-amber-500/10 text-amber-300 border-amber-500/20"
       : "bg-amber-50 text-amber-800 border-amber-200"
+    : refunded
+    ? theme === "dark"
+      ? "bg-red-500/10 text-red-300 border-red-500/20"
+      : "bg-red-50 text-red-800 border-red-200"
     : theme === "dark"
     ? "bg-white/[0.06] text-[#A1A5AC] border-white/10"
     : "bg-zinc-100 text-zinc-700 border-zinc-200";

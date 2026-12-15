@@ -45,7 +45,6 @@ export async function getServerAuthContext() {
     marketing_consent_updated_at: null,
     country: "",
     last_active_at: null,
-    analytics_access_approved: false,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };

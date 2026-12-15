@@ -293,17 +293,25 @@ export default function ProducerOrderDetailPage() {
             <select
               aria-label="Update order status"
               value={order.status}
+              disabled={order.status === "completed" && profile.role !== "admin"}
               onChange={(e) => handleStatusChange(e.target.value as OrderStatus)}
-              className="h-9 rounded-full border border-white/15 bg-[#111317] px-3.5 text-xs font-medium text-[#F7F7F5]"
+              className="h-9 rounded-full border border-white/15 bg-[#111317] px-3.5 text-xs font-medium text-[#F7F7F5] disabled:opacity-60"
             >
               {(
-                [
-                  "submitted",
-                  "in_production",
-                  "ready_for_review",
-                  "revision_requested",
-                  "completed",
-                ] as OrderStatus[]
+                (profile.role === "admin" || order.status === "completed"
+                  ? [
+                      "submitted",
+                      "in_production",
+                      "ready_for_review",
+                      "revision_requested",
+                      "completed",
+                    ]
+                  : [
+                      "submitted",
+                      "in_production",
+                      "ready_for_review",
+                      "revision_requested",
+                    ]) as OrderStatus[]
               ).map((st) => (
                 <option key={st} value={st}>
                   {ORDER_STATUS_LABELS[st]}
