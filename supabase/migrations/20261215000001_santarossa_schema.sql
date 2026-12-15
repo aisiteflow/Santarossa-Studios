@@ -270,8 +270,10 @@ begin
     return new;
   end if;
 
-  -- UPDATE safeguards
-  if auth.uid() is not null and v_role is distinct from 'admin' then
+  -- UPDATE safeguards (bypassed only inside trusted SECURITY DEFINER RPCs)
+  if auth.uid() is not null
+     and v_role is distinct from 'admin'
+     and current_setting('app.trusted_order_rpc', true) is distinct from 'true' then
     if new.client_id is distinct from old.client_id
       or new.order_number is distinct from old.order_number
       or new.price_usd is distinct from old.price_usd
@@ -356,11 +358,13 @@ begin
   values (p_order_id, auth.uid(), trim(p_feedback), trim(coalesce(p_timestamp_code, '')))
   returning * into v_rev;
 
+  perform set_config('app.trusted_order_rpc', 'true', true);
   update public.orders
   set status = 'revision_requested',
       revisions_used = 1,
       updated_at = now()
   where id = p_order_id;
+  perform set_config('app.trusted_order_rpc', '', true);
 
   if v_order.assigned_producer_id is not null then
     insert into public.notifications (recipient_id, order_id, title, body)
@@ -430,12 +434,14 @@ begin
     where id = v_latest_id;
   end if;
 
+  perform set_config('app.trusted_order_rpc', 'true', true);
   update public.orders
   set status = 'completed',
       completed_at = now(),
       updated_at = now()
   where id = p_order_id
   returning * into v_order;
+  perform set_config('app.trusted_order_rpc', '', true);
 
   if v_order.assigned_producer_id is not null then
     insert into public.notifications (recipient_id, order_id, title, body)
@@ -521,7 +527,7 @@ grant select, insert, update on public.orders to authenticated;
 grant select, insert, delete on public.order_assets to authenticated;
 grant select, insert, update on public.order_deliverables to authenticated;
 grant select, update on public.order_revisions to authenticated;
-grant select, update on public.notifications to authenticated;
+grant select, insert, update on public.notifications to authenticated;
 
 grant usage, select on sequence public.order_number_seq to authenticated;
 
@@ -721,6 +727,12 @@ create policy "notifications_update_policy"
   to authenticated
   using (recipient_id = auth.uid())
   with check (recipient_id = auth.uid());
+
+drop policy if exists "notifications_insert_policy" on public.notifications;
+create policy "notifications_insert_policy"
+  on public.notifications for insert
+  to authenticated
+  with check (public.current_user_role() = 'admin');
 
 -- CONTACT INQUIRIES
 drop policy if exists "contact_inquiries_insert_policy" on public.contact_inquiries;
