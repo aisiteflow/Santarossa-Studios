@@ -4,7 +4,8 @@
 -- Roles: client / worker / exclusive producer (aisiteflow@gmail.com) / admin
 -- Features: Partner Analytics, Producer Earnings (8/mo Gino Personal Cap),
 --           Delegation Preservation, Payouts, Verified Payments, Deliverable
---           & File Validation, Refunds, Notifications, Activity Tracking & RLS
+--           & File Validation, Post-Revision New Version Gate, Refunds,
+--           Automatic Worker Delivery Notifications, Activity Tracking & RLS
 -- =============================================================================
 
 begin;
@@ -177,7 +178,10 @@ as $$
   );
 $$;
 
-create or replace function public.has_valid_deliverable(p_order_id uuid)
+create or replace function public.has_valid_deliverable_since(
+  p_order_id uuid,
+  p_since timestamptz default null
+)
 returns boolean
 language sql
 stable
@@ -190,6 +194,7 @@ as $$
       select 1
       from public.order_deliverables d
       where d.order_id = p_order_id
+        and (p_since is null or d.created_at > p_since)
         and (
           (
             d.delivery_type = 'upload'
@@ -210,6 +215,42 @@ as $$
     ),
     false
   );
+$$;
+
+create or replace function public.has_valid_deliverable(p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(public.has_valid_deliverable_since(p_order_id, null), false);
+$$;
+
+-- Enforces that if a revision was requested, at least one new valid deliverable was uploaded afterward
+create or replace function public.has_deliverable_for_review(p_order_id uuid)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_rev_created_at timestamptz;
+begin
+  if p_order_id is null then
+    return false;
+  end if;
+
+  select r.created_at
+  into v_rev_created_at
+  from public.order_revisions r
+  where r.order_id = p_order_id
+  order by r.created_at desc
+  limit 1;
+
+  return coalesce(public.has_valid_deliverable_since(p_order_id, v_rev_created_at), false);
+end;
 $$;
 
 -- 3. INTEGRITY & VALIDATION GUARD TRIGGERS -------------------------------------
@@ -343,6 +384,10 @@ begin
     raise exception 'Invalid deliverable type.';
   end if;
 
+  if tg_op = 'INSERT' then
+    new.created_at := clock_timestamp();
+  end if;
+
   return new;
 end;
 $$;
@@ -375,12 +420,12 @@ begin
       raise exception 'Only admins may create orders with a custom order_source.';
     end if;
 
-    if new.status = 'completed' then
-      if not coalesce(v_is_privileged, false) then
+    if new.status in ('ready_for_review', 'completed') then
+      if new.status = 'completed' and not coalesce(v_is_privileged, false) then
         raise exception 'Only an admin or client delivery approval can mark an order as completed.';
       end if;
       if auth.uid() is not null then
-        raise exception 'New orders cannot be inserted directly as completed without a valid deliverable.';
+        raise exception 'New orders cannot be inserted directly as % without a valid deliverable.', new.status;
       end if;
     end if;
 
@@ -399,15 +444,24 @@ begin
       raise exception 'Only admins may change order_source.';
     end if;
 
+    if new.status = 'ready_for_review' and old.status is distinct from 'ready_for_review' then
+      if auth.uid() is not null then
+        v_has_deliverable := coalesce(public.has_deliverable_for_review(new.id), false);
+        if not coalesce(v_has_deliverable, false) then
+          raise exception 'Cannot mark order Ready for Review without a valid video uploaded for this stage (a new version is required after a revision request).';
+        end if;
+      end if;
+    end if;
+
     if new.status = 'completed' and old.status is distinct from 'completed' then
       if not coalesce(v_is_privileged, false) then
         raise exception 'Only an admin or client delivery approval can mark an order as completed.';
       end if;
 
       if auth.uid() is not null then
-        v_has_deliverable := coalesce(public.has_valid_deliverable(new.id), false);
+        v_has_deliverable := coalesce(public.has_deliverable_for_review(new.id), false);
         if not coalesce(v_has_deliverable, false) then
-          raise exception 'Cannot complete order without at least one valid uploaded video or HTTPS delivery link.';
+          raise exception 'Cannot complete order without a valid delivered video (a new version is required after a revision request).';
         end if;
       end if;
 
@@ -756,6 +810,41 @@ create trigger trg_orders_sync_verified_payment
 after insert or update of payment_status on public.orders
 for each row execute function public.sync_verified_payment_on_order_paid();
 
+create or replace function public.guard_producer_payout_confirmation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    new.status := 'sent';
+    new.producer_confirmed_at := null;
+    new.producer_note := '';
+  elsif tg_op = 'UPDATE' then
+    if coalesce(current_setting('app.trusted_payout_rpc', true), '') is distinct from 'true' then
+      if new.status is distinct from old.status
+         or new.producer_confirmed_at is distinct from old.producer_confirmed_at
+         or new.producer_note is distinct from old.producer_note then
+        raise exception 'Only the producer can confirm or dispute payout receipt via confirm_producer_payout.';
+      end if;
+    end if;
+    new.updated_at := now();
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_producer_payouts_guard_confirmation on public.producer_payouts;
+create trigger trg_producer_payouts_guard_confirmation
+before insert or update on public.producer_payouts
+for each row execute function public.guard_producer_payout_confirmation();
+
 create or replace function public.confirm_producer_payout(
   p_payout_id uuid,
   p_status text default 'confirmed',
@@ -772,8 +861,10 @@ declare
   v_is_partner boolean := coalesce(public.is_authorized_partner(), false);
   v_row public.producer_payouts;
 begin
-  if v_uid is null or not coalesce(v_is_partner, false) then
-    raise exception 'Unauthorized.';
+  if v_uid is null
+     or not coalesce(v_is_partner, false)
+     or coalesce(v_role, '') <> 'producer' then
+    raise exception 'Only the exclusive producer account can confirm or dispute payouts.';
   end if;
 
   if p_status not in ('confirmed', 'disputed') then
@@ -789,10 +880,11 @@ begin
     raise exception 'Payout record not found.';
   end if;
 
-  if coalesce(v_role, '') <> 'admin' and v_row.producer_id <> v_uid then
+  if v_row.producer_id <> v_uid then
     raise exception 'You can only confirm your own payouts.';
   end if;
 
+  perform set_config('app.trusted_payout_rpc', 'true', true);
   update public.producer_payouts
      set status = p_status,
          producer_confirmed_at = case when p_status = 'confirmed' then now() else null end,
@@ -800,12 +892,13 @@ begin
          updated_at = now()
    where id = p_payout_id
   returning * into v_row;
+  perform set_config('app.trusted_payout_rpc', '', true);
 
   return v_row;
 end;
 $$;
 
--- Hardened Migration 001 workflow RPCs (1-revision limit, valid deliverable gate & notifications)
+-- Hardened Migration 001 workflow RPCs (1-revision limit, new-version gate & notifications)
 create or replace function public.request_single_revision(
   p_order_id uuid,
   p_feedback text,
@@ -933,8 +1026,8 @@ begin
     raise exception 'Order must be Ready for Review before approval.';
   end if;
 
-  if not coalesce(public.has_valid_deliverable(p_order_id), false) then
-    raise exception 'Cannot approve delivery until a valid video file or HTTPS link is attached.';
+  if not coalesce(public.has_deliverable_for_review(p_order_id), false) then
+    raise exception 'Cannot approve delivery until a valid video file or HTTPS link is uploaded for this stage.';
   end if;
 
   select id into v_latest_id
@@ -1270,6 +1363,11 @@ begin
     raise exception 'Completed or cancelled orders cannot be modified by workers.';
   end if;
 
+  if p_status = 'ready_for_review'
+     and not coalesce(public.has_deliverable_for_review(p_order_id), false) then
+    raise exception 'Cannot mark Ready for Review without uploading a new valid video deliverable first.';
+  end if;
+
   perform set_config('app.trusted_order_rpc', 'true', true);
   update public.orders
      set status = p_status,
@@ -1391,6 +1489,17 @@ begin
          updated_at = now()
    where id = p_order_id;
   perform set_config('app.trusted_order_rpc', '', true);
+
+  -- Notify the client automatically when a worker delivers a video
+  if v_order.client_id is not null and v_order.client_id <> v_uid then
+    insert into public.notifications (recipient_id, order_id, title, body)
+    values (
+      v_order.client_id,
+      p_order_id,
+      'Your video preview is ready',
+      v_order.order_number || ' (' || v_order.project_name || ') Version ' || v_next_version::text || ' is ready for review in your dashboard.'
+    );
+  end if;
 
   if v_order.assigned_producer_id is not null and v_order.assigned_producer_id <> v_uid then
     insert into public.notifications (recipient_id, order_id, title, body)
@@ -1533,6 +1642,8 @@ revoke all on function public.get_exclusive_producer_id() from public, anon, aut
 revoke all on function public.is_authorized_partner() from public, anon;
 revoke all on function public.is_assigned_worker_for_order(uuid) from public, anon;
 revoke all on function public.is_order_client(uuid) from public, anon;
+revoke all on function public.has_valid_deliverable_since(uuid, timestamptz) from public, anon, authenticated;
+revoke all on function public.has_deliverable_for_review(uuid) from public, anon, authenticated;
 revoke all on function public.has_valid_deliverable(uuid) from public, anon, authenticated;
 revoke all on function public.resolve_producer_rate_usd(text, integer) from public, anon, authenticated;
 revoke all on function public.confirm_producer_payout(uuid, text, text) from public, anon;
@@ -1595,7 +1706,7 @@ using (
   )
 );
 
--- Producer payouts: admin manages all; exclusive producer sees own payouts. Clients & workers get 0 rows.
+-- Producer payouts: admin logs/deletes; exclusive producer views & confirms own payouts via RPC. Clients & workers get 0 rows.
 drop policy if exists producer_payouts_select on public.producer_payouts;
 create policy producer_payouts_select
 on public.producer_payouts

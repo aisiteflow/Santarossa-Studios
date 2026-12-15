@@ -307,6 +307,14 @@ export default function ProducerOrderDetailPage() {
       ? signedUrls[latestDeliverable.id]
       : latestDeliverable.external_url || undefined
     : undefined;
+  const canMarkReadyForReview =
+    deliverables.length > 0 &&
+    (!revision ||
+      deliverables.some(
+        (d) =>
+          new Date(d.created_at).getTime() >
+          new Date(revision.created_at).getTime()
+      ));
 
   return (
     <WorkspaceShell
@@ -361,11 +369,18 @@ export default function ProducerOrderDetailPage() {
                       "ready_for_review",
                       "revision_requested",
                     ]) as OrderStatus[]
-              ).map((st) => (
-                <option key={st} value={st}>
-                  {ORDER_STATUS_LABELS[st]}
-                </option>
-              ))}
+              ).map((st) => {
+                const blockedWithoutNewVideo =
+                  (st === "ready_for_review" || st === "completed") &&
+                  !canMarkReadyForReview &&
+                  order.status !== st;
+                return (
+                  <option key={st} value={st} disabled={blockedWithoutNewVideo}>
+                    {ORDER_STATUS_LABELS[st]}
+                    {blockedWithoutNewVideo ? " (upload new version first)" : ""}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>

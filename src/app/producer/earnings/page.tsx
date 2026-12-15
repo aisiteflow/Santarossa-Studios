@@ -614,7 +614,9 @@ export default function ProducerEarningsPage() {
                       </p>
                     )}
 
-                    {payout.status === "sent" && (
+                    {payout.status === "sent" &&
+                      profile.role === "producer" &&
+                      payout.producer_id === profile.id && (
                       <div className="flex flex-wrap gap-2 pt-1">
                         <Button
                           size="sm"

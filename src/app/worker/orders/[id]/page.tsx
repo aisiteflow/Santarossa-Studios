@@ -217,6 +217,14 @@ export default function WorkerOrderDetailPage() {
     : undefined;
 
   const isLockedCompleted = order.status === "completed";
+  const canMarkReadyForReview =
+    deliverables.length > 0 &&
+    (!revision ||
+      deliverables.some(
+        (d) =>
+          new Date(d.created_at).getTime() >
+          new Date(revision.created_at).getTime()
+      ));
 
   return (
     <WorkspaceShell
@@ -256,7 +264,14 @@ export default function WorkerOrderDetailPage() {
                 </option>
               )}
               <option value="in_production">In Production</option>
-              <option value="ready_for_review">Ready for Review</option>
+              <option
+                value="ready_for_review"
+                disabled={!canMarkReadyForReview && order.status !== "ready_for_review"}
+              >
+                {canMarkReadyForReview || order.status === "ready_for_review"
+                  ? "Ready for Review"
+                  : "Ready for Review (upload new version first)"}
+              </option>
             </select>
           </div>
         </div>
